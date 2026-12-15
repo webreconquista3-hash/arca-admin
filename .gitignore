@@ -8,3 +8,9 @@ srv.log
 err.log
 .DS_Store
 *.log
+certs/
+*.key
+*.crt
+*.csr
+*.pem
+data/tickets/

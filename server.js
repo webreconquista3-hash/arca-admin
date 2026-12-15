@@ -110,8 +110,9 @@ app.post('/api/productos', (req, res) => {
 app.post('/api/facturas', async (req, res) => {
   try {
     const f = await emitir(req.body, store);
+    f.id = Date.now();
     store.get().facturas.unshift({
-      id: Date.now(), numero: f.numero, tipo: f.tipo, cliente: f.cliente.nombre,
+      id: f.id, numero: f.numero, tipo: f.tipo, cliente: f.cliente.nombre,
       fecha: f.fecha, neto: f.neto, iva: f.iva, total: f.total, costo: f.costo,
       cae: f.cae, vencimiento: f.vencimiento, demo: f.demo, detalle: f.detalle,
     });
@@ -175,7 +176,19 @@ ${(f.detalle || []).map((d) => `<tr><td>${d.nombre}</td><td class="right">${d.ca
 
 app.post('/api/reset', (req, res) => { store.reset(); ok(res, {}); });
 
-const port = config.port;
-app.listen(port, '0.0.0.0', () => {
-  console.log(`ARCA Admin corriendo en http://localhost:${port}  [${config.demo ? 'DEMO' : 'ARCA REAL'}]`);
-});
+// Si el puerto está ocupado en la PC del alumno, prueba el siguiente.
+// En Hostinger (PORT definido) usa siempre el puerto asignado.
+function iniciar(port, intentos = 10) {
+  const server = app.listen(port, '0.0.0.0', () => {
+    console.log(`ARCA Admin corriendo en http://localhost:${port}  [${config.demo ? 'DEMO' : 'ARCA REAL'}${config.demo ? '' : config.production ? ' · PRODUCCIÓN' : ' · HOMOLOGACIÓN'}]`);
+  });
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE' && !process.env.PORT && intentos > 0) {
+      console.log(`El puerto ${port} está ocupado, probando ${port + 1}...`);
+      iniciar(port + 1, intentos - 1);
+    } else {
+      throw e;
+    }
+  });
+}
+iniciar(config.port);

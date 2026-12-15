@@ -26,7 +26,11 @@ Abrí [PASOS-MI-ARCA.md](PASOS-MI-ARCA.md): explica qué hacer en WSASS y qué t
 2. En hPanel: **Add Website → Node.js Web App**.
 3. Elegí **Deploy from GitHub** y conectá el repo. Detecta solo `npm install` y `npm start`.
 4. En **Domain** poné tu dominio (gratis el primer año).
-5. Listo: tu app en vivo, sin watermark y con precio fijo por mes.
+5. En **Environment variables** cargá `DEMO`, `CUIT`, `PUNTO_VENTA`, `PRODUCTION` y, para facturar de verdad, `CERT` y `KEY` (contenido PEM en una sola línea con `\n`).
+6. Listo: tu app en vivo.
+
+> Los datos se guardan en `data/state.json` del servidor. Descargá copias de seguridad seguido: un redeploy puede borrarlos.
+> La app no tiene usuario y contraseña: cualquiera con la URL puede entrar.
 
 ## Estructura
 
