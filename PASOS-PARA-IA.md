@@ -9,10 +9,9 @@ Actuá como mi asistente técnico. En la carpeta actual hay un proyecto Node.js 
 1. Verificá si Node.js 20 o más está instalado (`node -v`). Si no está, instalalo (en Windows con `winget install OpenJS.NodeJS.LTS`, en Mac con `brew install node`) o, si no podés, decime exactamente qué botón tocar en https://nodejs.org.
 2. Ejecutá `npm install`.
 3. Arrancá el servidor con `npm start` en segundo plano. Fijate en la dirección que imprime (normalmente http://localhost:3000; si ese puerto está ocupado usa el siguiente libre).
-4. Comprobá que responda la ruta `/api/estado` en esa dirección.
-5. Emití una factura de prueba en modo demo con un POST a `/api/facturas` con este cuerpo JSON y mostrame el CAE que devolvió:
-   `{"tipo":"Factura A","cliente":{"nombre":"Cliente Prueba","cuit":"30-12345678-9","iva":"IVA Responsable Inscripto"},"items":[{"nombre":"Servicio","cantidad":1,"precio":1000,"costo":600,"iva":5}]}`
-6. Abrí la dirección en el navegador para que yo pueda verla.
+4. Comprobá que responda la ruta `/api/sesion` en esa dirección.
+5. Abrí la dirección en el navegador. La primera vez aparece un asistente de 3 pasos (nombre del negocio, rubro y usuario/contraseña): decime que lo complete yo, o completalo vos con datos de prueba si te lo pido, marcando "Cargar datos de ejemplo".
+6. Si lo completaste vos, hacé una venta de prueba desde "Nueva venta" y mostrame el CAE (en modo demo no tiene valor fiscal).
 7. Contame con palabras simples qué hiciste y qué puedo probar yo ahora.
 
 No cambies el código salvo que haya un error. Si algo falla, arreglalo y repetí. Al final decime la dirección web para abrir la app.

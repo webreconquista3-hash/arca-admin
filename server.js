@@ -1,191 +1,424 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
+const QRCode = require('qrcode');
 const config = require('./lib/config');
 const store = require('./lib/store');
-const { emitir } = require('./lib/arca');
+const arca = require('./lib/arca');
+const ejemplo = require('./lib/ejemplo');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const ok = (res, data) => res.json({ ok: true, ...data });
-const fail = (res, e) => res.status(400).json({ ok: false, error: e.message || String(e) });
-const sum = (arr, key) => arr.reduce((s, x) => s + (Number(x[key]) || 0), 0);
+const S = () => store.get();
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const hoy = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+const ok = (res, data = {}) => res.json({ ok: true, ...data });
+const fail = (res, e, code = 400) => res.status(code).json({ ok: false, error: e.message || String(e) });
+const err = (msg) => { throw new Error(msg); };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ruta = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { fail(res, e); } };
 
-function grupo(arr, key, campos) {
-  const out = {};
-  for (const x of arr) {
-    const k = x[key] || '—';
-    out[k] = out[k] || { nombre: k, total: 0, cantidad: 0 };
-    out[k].total += Number(x[campos.total]) || 0;
-    out[k].cantidad += 1;
-  }
-  return Object.values(out).sort((a, b) => b.total - a.total);
+// ---------- Sesiones y usuarios ----------
+const sesiones = new Map();
+const intentos = new Map();
+const DURACION = 12 * 3600 * 1000;
+
+const hash = (clave, salt) => crypto.scryptSync(String(clave), salt, 64).toString('hex');
+function crearUsuario({ nombre, usuario, clave, rol }) {
+  usuario = String(usuario || '').trim().toLowerCase();
+  if (!usuario || !/^[a-z0-9._-]{3,30}$/.test(usuario)) err('Usuario inválido: usá de 3 a 30 letras o números, sin espacios');
+  if (String(clave || '').length < 6) err('La contraseña debe tener al menos 6 caracteres');
+  if (S().usuarios.some((u) => u.usuario === usuario)) err('Ese usuario ya existe');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const u = { id: store.id(), nombre: String(nombre || usuario).trim(), usuario, rol: rol === 'empleado' ? 'empleado' : 'admin', salt, hash: hash(clave, salt) };
+  S().usuarios.push(u);
+  return u;
+}
+const publico = (u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol });
+
+function cookies(req) {
+  return Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=').map(decodeURIComponent)).filter((c) => c[0]));
+}
+function usuarioDe(req) {
+  const s = sesiones.get(cookies(req).sid);
+  if (!s || s.exp < Date.now()) return null;
+  s.exp = Date.now() + DURACION;
+  return S().usuarios.find((u) => u.id === s.uid) || null;
+}
+function abrirSesion(res, u) {
+  const sid = crypto.randomBytes(32).toString('hex');
+  sesiones.set(sid, { uid: u.id, exp: Date.now() + DURACION });
+  res.setHeader('Set-Cookie', `sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${DURACION / 1000}${process.env.PORT ? '; Secure' : ''}`);
 }
 
-function metricas(s) {
-  const ventas = sum(s.facturas, 'total');
-  const compras = sum(s.compras, 'total');
-  const costoVentas = s.facturas.reduce((a, f) => a + (f.detalle || []).reduce((b, d) => b + (Number(d.costo) || 0) * d.cantidad, 0), 0);
-  const gastos = sum(s.caja.filter((c) => c.origen === 'gasto'), 'monto');
-  const caja = s.caja.reduce((a, c) => a + (c.tipo === 'ingreso' ? c.monto : -c.monto), 0);
-  return {
-    ventas: Math.round(ventas * 100) / 100,
-    compras: Math.round(compras * 100) / 100,
-    gastos: Math.round(gastos * 100) / 100,
-    costoVentas: Math.round(costoVentas * 100) / 100,
-    caja: Math.round(caja * 100) / 100,
-    balance: Math.round((ventas - compras - gastos) * 100) / 100,
-    gananciaBruta: Math.round((ventas - costoVentas) * 100) / 100,
-    gananciaNeta: Math.round((ventas - costoVentas - gastos) * 100) / 100,
-  };
-}
+app.get('/api/sesion', (req, res) => {
+  const u = usuarioDe(req);
+  ok(res, { configurado: S().negocio.configurado && S().usuarios.length > 0, usuario: u && publico(u), demo: config.demo, rubros: Object.fromEntries(Object.entries(store.RUBROS).map(([k, v]) => [k, v.nombre])) });
+});
 
-function reportes(s) {
-  const detalleVentas = s.facturas.flatMap((f) => (f.detalle || []).map((d) => ({ ...d, fecha: f.fecha })));
-  const detalleCompras = s.compras.flatMap((c) => (c.detalle || []).map((d) => ({ ...d, fecha: c.fecha })));
-  const mensual = {};
-  for (const f of s.facturas) {
-    const m = f.fecha.slice(0, 7);
-    mensual[m] = mensual[m] || { mes: m, ventas: 0, compras: 0 };
-    mensual[m].ventas += Number(f.total) || 0;
-  }
-  for (const c of s.compras) {
-    const m = c.fecha.slice(0, 7);
-    mensual[m] = mensual[m] || { mes: m, ventas: 0, compras: 0 };
-    mensual[m].compras += Number(c.total) || 0;
-  }
-  return {
-    ventasPorCliente: grupo(s.facturas, 'cliente', { total: 'total' }),
-    ventasPorProducto: Object.values(detalleVentas.reduce((o, d) => {
-      o[d.nombre] = o[d.nombre] || { nombre: d.nombre, total: 0, cantidad: 0 };
-      o[d.nombre].total += d.precio * d.cantidad;
-      o[d.nombre].cantidad += d.cantidad;
-      return o;
-    }, {})).sort((a, b) => b.total - a.total),
-    comprasPorProveedor: grupo(s.compras, 'proveedor', { total: 'total' }),
-    comprasPorProducto: Object.values(detalleCompras.reduce((o, d) => {
-      o[d.nombre] = o[d.nombre] || { nombre: d.nombre, total: 0, cantidad: 0 };
-      o[d.nombre].total += d.base;
-      o[d.nombre].cantidad += d.cantidad;
-      return o;
-    }, {})).sort((a, b) => b.total - a.total),
-    mensual: Object.values(mensual).sort((a, b) => a.mes.localeCompare(b.mes)),
-  };
-}
+app.post('/api/setup', ruta((req, res) => {
+  if (S().usuarios.length) err('La app ya está configurada');
+  const { negocio = {}, usuario = {}, cargarEjemplo } = req.body;
+  if (!String(negocio.nombre || '').trim()) err('Poné el nombre de tu negocio');
+  const rubro = store.RUBROS[negocio.rubro] ? negocio.rubro : 'otro';
+  const preset = store.RUBROS[rubro];
+  const s = S();
+  s.negocio = { ...s.negocio, nombre: String(negocio.nombre).trim(), rubro, condicion: negocio.condicion === 'ri' ? 'ri' : 'monotributo', direccion: negocio.direccion || '', telefono: negocio.telefono || '', email: negocio.email || '', inicioActividades: negocio.inicioActividades || '', configurado: true };
+  s.categoriasGasto = preset.gastos.map(([nombre, tipo]) => ({ id: store.id(), nombre, tipo }));
+  s.unidades = [...preset.unidades];
+  const u = crearUsuario({ ...usuario, rol: 'admin' });
+  if (cargarEjemplo && config.demo) ejemplo.cargar(store, rubro);
+  store.save();
+  abrirSesion(res, u);
+  ok(res, { usuario: publico(u) });
+}));
 
+app.post('/api/login', ruta((req, res) => {
+  const ip = req.ip;
+  const it = intentos.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - it.t > 15 * 60000) { it.n = 0; it.t = Date.now(); }
+  if (it.n >= 10) err('Demasiados intentos. Esperá 15 minutos.');
+  const u = S().usuarios.find((x) => x.usuario === String(req.body.usuario || '').trim().toLowerCase());
+  const valido = u && crypto.timingSafeEqual(Buffer.from(hash(req.body.clave || '', u.salt), 'hex'), Buffer.from(u.hash, 'hex'));
+  if (!valido) { it.n += 1; intentos.set(ip, it); err('Usuario o contraseña incorrectos'); }
+  intentos.delete(ip);
+  abrirSesion(res, u);
+  ok(res, { usuario: publico(u) });
+}));
+
+app.post('/api/logout', (req, res) => {
+  sesiones.delete(cookies(req).sid);
+  res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
+  ok(res);
+});
+
+// Todo lo que sigue requiere sesión.
+app.use('/api', (req, res, next) => {
+  const u = usuarioDe(req);
+  if (!u) return fail(res, new Error('Iniciá sesión'), 401);
+  req.usuario = u;
+  next();
+});
+const soloAdmin = (req, res, next) => (req.usuario.rol === 'admin' ? next() : fail(res, new Error('Solo el administrador puede hacer esto'), 403));
+
+// ---------- Estado ----------
 app.get('/api/estado', (req, res) => {
-  const s = store.get();
+  const s = S();
   ok(res, {
-    clientes: s.clientes, proveedores: s.proveedores, productos: s.productos,
-    facturas: s.facturas, compras: s.compras, caja: s.caja,
-    metricas: metricas(s), reportes: reportes(s),
-    config: { demo: config.demo, cuit: config.cuit, puntoVenta: config.puntoVenta },
+    ...s,
+    usuarios: s.usuarios.map(publico),
+    yo: publico(req.usuario),
+    config: { demo: config.demo, cuit: config.cuit, puntoVenta: config.puntoVenta, produccion: config.production },
+    rubros: Object.fromEntries(Object.entries(store.RUBROS).map(([k, v]) => [k, v.nombre])),
+    hoy: hoy(),
   });
 });
 
-const alta = (lista, campo) => (req, res) => {
-  try {
-    const x = { ...req.body, id: Date.now() };
-    if (!x.nombre) throw new Error('El nombre es obligatorio');
-    store.get()[lista].push(x);
-    store.save();
-    ok(res, { [campo]: x });
-  } catch (e) { fail(res, e); }
+app.get('/api/arca/estado', ruta(async (req, res) => ok(res, await arca.estado())));
+
+// ---------- ABM genérico ----------
+const txt = (v) => String(v ?? '').trim();
+const num = (v) => r2(v);
+const fecha = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : hoy());
+const ESQUEMAS = {
+  clientes: (b) => ({ nombre: txt(b.nombre) || err('El nombre es obligatorio'), cuit: txt(b.cuit), condicionIva: txt(b.condicionIva) || 'Consumidor Final', telefono: txt(b.telefono), email: txt(b.email), direccion: txt(b.direccion), notas: txt(b.notas), limiteCredito: num(b.limiteCredito) }),
+  proveedores: (b) => ({ nombre: txt(b.nombre) || err('El nombre es obligatorio'), cuit: txt(b.cuit), telefono: txt(b.telefono), email: txt(b.email), direccion: txt(b.direccion), rubro: txt(b.rubro), notas: txt(b.notas) }),
+  productos: (b) => ({ nombre: txt(b.nombre) || err('El nombre es obligatorio'), codigo: txt(b.codigo), tipo: b.tipo === 'servicio' ? 'servicio' : 'producto', categoria: txt(b.categoria), unidad: txt(b.unidad) || 'unidad', costo: num(b.costo), precio: num(b.precio), iva: [3, 4, 5, 6].includes(Number(b.iva)) ? Number(b.iva) : 5, stockMin: num(b.stockMin), activo: b.activo !== false }),
+  categoriasGasto: (b) => ({ nombre: txt(b.nombre) || err('El nombre es obligatorio'), tipo: b.tipo === 'fijo' ? 'fijo' : 'variable' }),
+  gastos: (b) => {
+    const cat = S().categoriasGasto.find((c) => c.id === Number(b.categoriaId)) || err('Elegí una categoría');
+    const monto = num(b.monto); if (monto <= 0) err('El monto debe ser mayor a cero');
+    const medioPago = medio(b.medioPago);
+    const proveedorId = Number(b.proveedorId) || null;
+    if (medioPago === 'Cuenta corriente' && !proveedorId) err('Para dejarlo en cuenta corriente elegí el proveedor');
+    return { fecha: fecha(b.fecha), categoriaId: cat.id, categoria: cat.nombre, descripcion: txt(b.descripcion), monto, medioPago, proveedorId, comprobante: txt(b.comprobante) };
+  },
+  gastosFijos: (b) => {
+    const cat = S().categoriasGasto.find((c) => c.id === Number(b.categoriaId)) || err('Elegí una categoría');
+    const monto = num(b.monto); if (monto <= 0) err('El monto debe ser mayor a cero');
+    return { categoriaId: cat.id, categoria: cat.nombre, descripcion: txt(b.descripcion), monto, medioPago: medio(b.medioPago), dia: Math.min(28, Math.max(1, Number(b.dia) || 1)) };
+  },
+  cobros: (b) => {
+    const c = S().clientes.find((x) => x.id === Number(b.clienteId)) || err('Elegí el cliente');
+    const monto = num(b.monto); if (monto <= 0) err('El monto debe ser mayor a cero');
+    const m = medio(b.medioPago); if (m === 'Cuenta corriente') err('Elegí cómo te pagó');
+    return { fecha: fecha(b.fecha), clienteId: c.id, cliente: c.nombre, monto, medioPago: m, nota: txt(b.nota) };
+  },
+  pagos: (b) => {
+    const p = S().proveedores.find((x) => x.id === Number(b.proveedorId)) || err('Elegí el proveedor');
+    const monto = num(b.monto); if (monto <= 0) err('El monto debe ser mayor a cero');
+    const m = medio(b.medioPago); if (m === 'Cuenta corriente') err('Elegí cómo pagaste');
+    return { fecha: fecha(b.fecha), proveedorId: p.id, proveedor: p.nombre, monto, medioPago: m, nota: txt(b.nota) };
+  },
+  movimientos: (b) => {
+    const monto = num(b.monto); if (monto <= 0) err('El monto debe ser mayor a cero');
+    const m = medio(b.medioPago); if (m === 'Cuenta corriente') err('Elegí efectivo, banco u otro medio');
+    return { fecha: fecha(b.fecha), tipo: b.tipo === 'egreso' ? 'egreso' : 'ingreso', concepto: txt(b.concepto) || err('Poné un concepto'), monto, medioPago: m };
+  },
 };
+const SOLO_ADMIN = new Set(['categoriasGasto', 'gastosFijos']);
+function medio(m) {
+  return S().mediosPago.includes(m) ? m : 'Efectivo';
+}
 
-app.post('/api/clientes', alta('clientes', 'cliente'));
-app.post('/api/proveedores', alta('proveedores', 'proveedor'));
-
-app.post('/api/productos', (req, res) => {
-  try {
-    const p = { ...req.body, id: Date.now(), precio: Number(req.body.precio), costo: Number(req.body.costo || 0), iva: Number(req.body.iva || 5) };
-    if (!p.nombre) throw new Error('El nombre es obligatorio');
-    store.get().productos.push(p);
+for (const col of Object.keys(ESQUEMAS)) {
+  const guard = SOLO_ADMIN.has(col) ? soloAdmin : (req, res, next) => next();
+  app.post(`/api/${col}`, guard, ruta((req, res) => {
+    const x = { id: store.id(), ...ESQUEMAS[col](req.body), creado: new Date().toISOString(), usuario: req.usuario.nombre };
+    if (col === 'productos') x.stock = num(req.body.stock);
+    S()[col].unshift(x);
     store.save();
-    ok(res, { producto: p });
-  } catch (e) { fail(res, e); }
+    ok(res, { item: x });
+  }));
+  app.put(`/api/${col}/:id`, guard, ruta((req, res) => {
+    const lista = S()[col];
+    const i = lista.findIndex((x) => x.id === Number(req.params.id));
+    if (i < 0) err('No encontrado');
+    lista[i] = { ...lista[i], ...ESQUEMAS[col]({ ...lista[i], ...req.body }) };
+    store.save();
+    ok(res, { item: lista[i] });
+  }));
+  app.delete(`/api/${col}/:id`, guard, ruta((req, res) => {
+    const id = Number(req.params.id);
+    if (col === 'clientes' && S().ventas.some((v) => v.clienteId === id)) err('Ese cliente tiene ventas: no se puede borrar');
+    if (col === 'proveedores' && S().compras.some((c) => c.proveedorId === id)) err('Ese proveedor tiene compras: no se puede borrar');
+    if (col === 'categoriasGasto' && S().gastos.some((g) => g.categoriaId === id)) err('La categoría tiene gastos cargados: no se puede borrar');
+    if (col === 'productos' && S().ventas.some((v) => (v.items || []).some((it) => it.productoId === id))) {
+      const p = S().productos.find((x) => x.id === id);
+      if (p) p.activo = false;
+      store.save();
+      return ok(res, { desactivado: true });
+    }
+    S()[col] = S()[col].filter((x) => x.id !== id);
+    store.save();
+    ok(res);
+  }));
+}
+
+// ---------- Ventas (factura electrónica) ----------
+let emitiendo = Promise.resolve();
+app.post('/api/ventas', ruta(async (req, res) => {
+  const b = req.body;
+  const s = S();
+  const cli = b.clienteId ? s.clientes.find((c) => c.id === Number(b.clienteId)) : null;
+  const cliente = cli ? { nombre: cli.nombre, cuit: cli.cuit, condicionIva: cli.condicionIva, direccion: cli.direccion } : { nombre: 'Consumidor Final', cuit: '', condicionIva: 'Consumidor Final' };
+  const medioPago = medio(b.medioPago);
+  if (medioPago === 'Cuenta corriente' && !cli) err('Para vender en cuenta corriente elegí un cliente');
+  const items = (b.items || []).map((it) => {
+    const p = s.productos.find((x) => x.id === Number(it.productoId));
+    return {
+      productoId: p?.id || null,
+      nombre: txt(it.nombre) || p?.nombre || err('Hay un ítem sin descripción'),
+      tipo: p?.tipo || (it.tipo === 'producto' ? 'producto' : 'servicio'),
+      unidad: p?.unidad || txt(it.unidad) || 'unidad',
+      cantidad: Number(it.cantidad) || err('Revisá las cantidades'),
+      precio: num(it.precio),
+      costo: num(p ? p.costo : it.costo),
+      iva: Number(it.iva || p?.iva || 5),
+    };
+  });
+  const tipo = b.tipo || (s.negocio.condicion === 'monotributo' ? 'Factura C' : 'Factura B');
+  if (s.negocio.condicion === 'monotributo' && tipo !== 'Factura C') err('Como monotributista solo podés emitir Factura C');
+  // Una factura a la vez, para que la numeración de ARCA no choque.
+  const turno = emitiendo.then(() => arca.emitir({ tipo, cliente, items }, store));
+  emitiendo = turno.catch(() => {});
+  const f = await turno;
+  const venta = {
+    id: store.id(), fecha: f.fecha, tipo: f.tipo, numero: f.numero, ptoVta: f.ptoVta, cae: f.cae, vencimiento: f.vencimiento, demo: f.demo,
+    clienteId: cli?.id || null, cliente, receptor: f.receptor, items: f.detalle, neto: f.neto, iva: f.iva, total: f.total, costo: f.costo,
+    medioPago, nota: txt(b.nota), usuario: req.usuario.nombre, creado: new Date().toISOString(),
+  };
+  for (const it of venta.items) {
+    const p = s.productos.find((x) => x.id === it.productoId);
+    if (p && p.tipo === 'producto') p.stock = r2((p.stock || 0) - it.cantidad);
+  }
+  s.ventas.unshift(venta);
+  store.save();
+  ok(res, { venta });
+}));
+
+// ---------- Compras (suman stock y actualizan costo) ----------
+app.post('/api/compras', ruta((req, res) => {
+  const b = req.body;
+  const s = S();
+  const prov = s.proveedores.find((p) => p.id === Number(b.proveedorId)) || err('Elegí el proveedor');
+  const items = (b.items || []).map((it) => {
+    const p = s.productos.find((x) => x.id === Number(it.productoId)) || err('Elegí el producto en cada fila');
+    const cantidad = Number(it.cantidad); if (!(cantidad > 0)) err('Revisá las cantidades');
+    return { productoId: p.id, nombre: p.nombre, cantidad, costo: num(it.costo), subtotal: r2(cantidad * num(it.costo)) };
+  });
+  if (!items.length) err('Agregá al menos un producto');
+  const compra = { id: store.id(), fecha: fecha(b.fecha), proveedorId: prov.id, proveedor: prov.nombre, comprobante: txt(b.comprobante), items, total: r2(items.reduce((a, i) => a + i.subtotal, 0)), medioPago: medio(b.medioPago), usuario: req.usuario.nombre };
+  for (const it of items) {
+    const p = s.productos.find((x) => x.id === it.productoId);
+    if (p.tipo === 'producto') p.stock = r2((p.stock || 0) + it.cantidad);
+    if (it.costo > 0 && b.actualizarCosto !== false) p.costo = it.costo;
+  }
+  s.compras.unshift(compra);
+  store.save();
+  ok(res, { compra });
+}));
+
+app.delete('/api/compras/:id', soloAdmin, ruta((req, res) => {
+  const s = S();
+  const c = s.compras.find((x) => x.id === Number(req.params.id)) || err('No encontrada');
+  for (const it of c.items) {
+    const p = s.productos.find((x) => x.id === it.productoId);
+    if (p && p.tipo === 'producto') p.stock = r2((p.stock || 0) - it.cantidad);
+  }
+  s.compras = s.compras.filter((x) => x !== c);
+  store.save();
+  ok(res);
+}));
+
+// ---------- Stock ----------
+app.post('/api/ajustes-stock', ruta((req, res) => {
+  const s = S();
+  const p = s.productos.find((x) => x.id === Number(req.body.productoId)) || err('Elegí el producto');
+  const cantidad = Number(req.body.cantidad);
+  if (!cantidad) err('Indicá la cantidad (positiva para sumar, negativa para restar)');
+  p.stock = r2((p.stock || 0) + cantidad);
+  const a = { id: store.id(), fecha: hoy(), productoId: p.id, producto: p.nombre, cantidad, motivo: txt(req.body.motivo) || 'Ajuste', usuario: req.usuario.nombre };
+  s.ajustesStock.unshift(a);
+  store.save();
+  ok(res, { ajuste: a, stock: p.stock });
+}));
+
+// ---------- Gastos fijos del mes ----------
+app.post('/api/gastos-fijos/cargar', ruta((req, res) => {
+  const s = S();
+  const mes = /^\d{4}-\d{2}$/.test(req.body.mes) ? req.body.mes : hoy().slice(0, 7);
+  let creados = 0;
+  for (const g of s.gastosFijos) {
+    if (s.gastos.some((x) => x.fijoId === g.id && x.fecha.startsWith(mes))) continue;
+    s.gastos.unshift({ id: store.id(), fecha: `${mes}-${String(g.dia || 1).padStart(2, '0')}`, categoriaId: g.categoriaId, categoria: g.categoria, descripcion: g.descripcion || `${g.categoria} (fijo)`, monto: g.monto, medioPago: g.medioPago, fijoId: g.id, usuario: req.usuario.nombre });
+    creados += 1;
+  }
+  store.save();
+  ok(res, { creados });
+}));
+
+// ---------- Configuración ----------
+app.put('/api/negocio', soloAdmin, ruta((req, res) => {
+  const b = req.body;
+  const n = S().negocio;
+  Object.assign(n, { nombre: txt(b.nombre) || n.nombre, condicion: b.condicion === 'ri' ? 'ri' : 'monotributo', direccion: txt(b.direccion), telefono: txt(b.telefono), email: txt(b.email), inicioActividades: txt(b.inicioActividades) });
+  if (Array.isArray(b.unidades)) S().unidades = b.unidades.map(txt).filter(Boolean);
+  if (Array.isArray(b.mediosPago)) S().mediosPago = [...new Set([...b.mediosPago.map(txt).filter(Boolean), 'Efectivo', 'Cuenta corriente'])];
+  store.save();
+  ok(res, { negocio: n });
+}));
+
+app.post('/api/usuarios', soloAdmin, ruta((req, res) => {
+  const u = crearUsuario(req.body);
+  store.save();
+  ok(res, { usuario: publico(u) });
+}));
+app.delete('/api/usuarios/:id', soloAdmin, ruta((req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.usuario.id) err('No podés borrarte a vos mismo');
+  S().usuarios = S().usuarios.filter((u) => u.id !== id);
+  for (const [sid, ses] of sesiones) if (ses.uid === id) sesiones.delete(sid);
+  store.save();
+  ok(res);
+}));
+app.put('/api/mi-clave', ruta((req, res) => {
+  const u = req.usuario;
+  if (hash(req.body.actual || '', u.salt) !== u.hash) err('La contraseña actual no es correcta');
+  if (String(req.body.nueva || '').length < 6) err('La nueva contraseña debe tener al menos 6 caracteres');
+  u.salt = crypto.randomBytes(16).toString('hex');
+  u.hash = hash(req.body.nueva, u.salt);
+  store.save();
+  ok(res);
+}));
+
+app.get('/api/backup', soloAdmin, (req, res) => {
+  res.setHeader('Content-Disposition', `attachment; filename="respaldo-${hoy()}.json"`);
+  res.json(S());
+});
+app.post('/api/restaurar', soloAdmin, ruta((req, res) => {
+  const d = req.body;
+  if (!d || !Array.isArray(d.usuarios) || !d.negocio) err('El archivo no es un respaldo válido');
+  if (!d.usuarios.some((u) => u.rol === 'admin')) err('El respaldo no tiene ningún administrador');
+  store.replace(d);
+  ok(res);
+}));
+
+// ---------- Exportar CSV (se abre con Excel) ----------
+app.get('/api/exportar/:tipo.csv', (req, res) => {
+  const { desde = '0000', hasta = '9999' } = req.query;
+  const enRango = (f) => f >= desde && f <= hasta;
+  const s = S();
+  const tablas = {
+    ventas: [['Fecha', 'Comprobante', 'Número', 'Cliente', 'CUIT', 'Neto', 'IVA', 'Total', 'Costo', 'Medio de pago', 'CAE'], s.ventas.filter((v) => enRango(v.fecha)).map((v) => [v.fecha, v.tipo, `${String(v.ptoVta || 1).padStart(5, '0')}-${String(v.numero).padStart(8, '0')}`, v.cliente?.nombre, v.cliente?.cuit, v.neto, v.iva, v.total, v.costo, v.medioPago, v.cae])],
+    gastos: [['Fecha', 'Categoría', 'Descripción', 'Monto', 'Medio de pago', 'Comprobante'], s.gastos.filter((g) => enRango(g.fecha)).map((g) => [g.fecha, g.categoria, g.descripcion, g.monto, g.medioPago, g.comprobante])],
+    compras: [['Fecha', 'Proveedor', 'Comprobante', 'Total', 'Medio de pago'], s.compras.filter((c) => enRango(c.fecha)).map((c) => [c.fecha, c.proveedor, c.comprobante, c.total, c.medioPago])],
+    productos: [['Código', 'Nombre', 'Tipo', 'Categoría', 'Unidad', 'Costo', 'Precio', 'Stock', 'Stock mínimo'], s.productos.map((p) => [p.codigo, p.nombre, p.tipo, p.categoria, p.unidad, p.costo, p.precio, p.stock, p.stockMin])],
+  };
+  const t = tablas[req.params.tipo];
+  if (!t) return res.status(404).send('No existe');
+  const celda = (v) => (typeof v === 'number' ? String(v).replace('.', ',') : `"${String(v ?? '').replace(/"/g, '""')}"`);
+  const csv = [t[0], ...t[1]].map((fila) => fila.map(celda).join(';')).join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${req.params.tipo}-${hoy()}.csv"`);
+  res.send(`﻿${csv}`);
 });
 
-app.post('/api/facturas', async (req, res) => {
-  try {
-    const f = await emitir(req.body, store);
-    f.id = Date.now();
-    store.get().facturas.unshift({
-      id: f.id, numero: f.numero, tipo: f.tipo, cliente: f.cliente.nombre,
-      fecha: f.fecha, neto: f.neto, iva: f.iva, total: f.total, costo: f.costo,
-      cae: f.cae, vencimiento: f.vencimiento, demo: f.demo, detalle: f.detalle,
-    });
-    store.get().caja.unshift({
-      id: Date.now(), fecha: f.fecha, tipo: 'ingreso',
-      concepto: `${f.tipo} N° ${f.numero} · ${f.cliente.nombre}`, monto: f.total, origen: 'venta',
-    });
-    store.save();
-    ok(res, { factura: f });
-  } catch (e) { fail(res, e); }
-});
-
-app.post('/api/compras', (req, res) => {
-  try {
-    const c = req.body;
-    const detalle = c.detalle.map((d) => ({ ...d, base: Number(d.cantidad) * Number(d.costo) }));
-    const total = Math.round(detalle.reduce((s, d) => s + d.base, 0) * 100) / 100;
-    const compra = { id: Date.now(), proveedor: c.proveedor, fecha: c.fecha || new Date().toISOString().slice(0, 10), total, detalle };
-    store.get().compras.unshift(compra);
-    store.get().caja.unshift({
-      id: Date.now() + 1, fecha: compra.fecha, tipo: 'egreso',
-      concepto: `Compra a ${compra.proveedor}`, monto: total, origen: 'compra',
-    });
-    store.save();
-    ok(res, { compra });
-  } catch (e) { fail(res, e); }
-});
-
-app.post('/api/caja', (req, res) => {
-  try {
-    const m = { ...req.body, id: Date.now(), monto: Number(req.body.monto), origen: req.body.origen || 'gasto' };
-    if (!m.concepto || !m.monto) throw new Error('Concepto y monto son obligatorios');
-    store.get().caja.unshift(m);
-    store.save();
-    ok(res, { movimiento: m });
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/factura/:id.html', (req, res) => {
-  const f = store.get().facturas.find((x) => String(x.id) === req.params.id);
-  if (!f) return res.status(404).send('No encontrada');
-  res.type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8">
-<title>Factura ${f.numero}</title><style>
-body{font-family:Arial,sans-serif;max-width:760px;margin:40px auto;color:#111}
-h1{border-bottom:3px solid #4f46e5;padding-bottom:10px}
-table{width:100%;border-collapse:collapse;margin-top:24px}
-td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}
-.right{text-align:right}.total{font-size:20px;font-weight:bold;margin-top:16px}
-.cae{background:#eef2ff;padding:14px;border-radius:8px;margin-top:20px}
+// ---------- Comprobante imprimible con QR de ARCA ----------
+app.get('/api/ventas/:id/comprobante', ruta(async (req, res) => {
+  const v = S().ventas.find((x) => x.id === Number(req.params.id));
+  if (!v) return res.status(404).send('No encontrada');
+  const n = S().negocio;
+  const letra = v.tipo.slice(-1);
+  const nro = `${String(v.ptoVta || config.puntoVenta).padStart(5, '0')}-${String(v.numero).padStart(8, '0')}`;
+  const qrDatos = { ver: 1, fecha: v.fecha, cuit: Number(config.cuit), ptoVta: Number(v.ptoVta || config.puntoVenta), tipoCmp: arca.TIPOS[v.tipo], nroCmp: Number(v.numero), importe: v.total, moneda: 'PES', ctz: 1, tipoDocRec: v.receptor?.DocTipo ?? 99, nroDocRec: v.receptor?.DocNro ?? 0, tipoCodAut: 'E', codAut: Number(v.cae) };
+  const qr = await QRCode.toDataURL(`https://www.arca.gob.ar/fe/qr/?p=${Buffer.from(JSON.stringify(qrDatos)).toString('base64')}`, { margin: 1, width: 150 });
+  const $ = (x) => `$ ${Number(x || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const discrimina = v.tipo !== 'Factura C';
+  res.type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(v.tipo)} ${nro}</title><style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:24px auto;color:#111;font-size:13px}
+.box{border:1px solid #333}.head{display:grid;grid-template-columns:1fr 70px 1fr}.head>div{padding:14px}
+.letra{border-left:1px solid #333;border-right:1px solid #333;text-align:center;font-size:40px;font-weight:bold;padding:6px 0!important}
+.letra small{display:block;font-size:10px;font-weight:normal}h2{margin:0 0 6px;font-size:20px}
+.cli{border-top:1px solid #333;padding:12px 14px}table{width:100%;border-collapse:collapse;margin-top:10px}
+th{background:#eee;text-align:left;padding:7px;border-bottom:1px solid #333}td{padding:7px;border-bottom:1px solid #ddd}
+.r{text-align:right}.tot{margin-top:12px;text-align:right;font-size:15px}.tot b{font-size:20px}
+.pie{display:flex;gap:16px;align-items:center;border-top:1px solid #333;padding:12px 14px;margin-top:14px}
+.demo{background:#fff3cd;padding:8px;text-align:center;margin-bottom:10px}
+.btn{margin:16px 0;padding:10px 18px;font-size:14px;cursor:pointer}@media print{.btn{display:none}}
 </style></head><body>
-<h1>${f.tipo} · N° ${String(f.numero).padStart(6, '0')}</h1>
-<p><b>Fecha:</b> ${f.fecha}<br><b>Cliente:</b> ${f.cliente}<br><b>CUIT:</b> ${config.cuit}</p>
-<table><thead><tr><th>Concepto</th><th class="right">Cant.</th><th class="right">Precio</th><th class="right">Subtotal</th></tr></thead><tbody>
-${(f.detalle || []).map((d) => `<tr><td>${d.nombre}</td><td class="right">${d.cantidad}</td><td class="right">$ ${d.precio}</td><td class="right">$ ${d.base}</td></tr>`).join('')}
+<button class="btn" onclick="print()">Imprimir / Guardar PDF</button>
+${v.demo ? '<div class="demo">COMPROBANTE DE DEMOSTRACIÓN — SIN VALOR FISCAL</div>' : ''}
+<div class="box">
+<div class="head">
+<div><h2>${esc(n.nombre)}</h2>${esc(n.direccion)}<br>${esc(n.telefono)} ${esc(n.email)}<br><b>${n.condicion === 'ri' ? 'IVA Responsable Inscripto' : 'Responsable Monotributo'}</b></div>
+<div class="letra">${letra}<small>COD. ${String(arca.TIPOS[v.tipo]).padStart(3, '0')}</small></div>
+<div><h2>${esc(v.tipo.toUpperCase())}</h2>N° <b>${nro}</b><br>Fecha: ${esc(v.fecha)}<br>CUIT: ${esc(config.cuit)}<br>${n.inicioActividades ? `Inicio de actividades: ${esc(n.inicioActividades)}` : ''}</div>
+</div>
+<div class="cli"><b>Cliente:</b> ${esc(v.cliente?.nombre)} &nbsp; <b>${v.receptor?.DocTipo === 96 ? 'DNI' : 'CUIT'}:</b> ${esc(v.cliente?.cuit || '-')}<br><b>Condición IVA:</b> ${esc(v.cliente?.condicionIva)} &nbsp; <b>Condición de venta:</b> ${esc(v.medioPago)}${v.cliente?.direccion ? `<br><b>Domicilio:</b> ${esc(v.cliente.direccion)}` : ''}</div>
+<div style="padding:0 14px 14px">
+<table><thead><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio unit.</th>${discrimina ? '<th class="r">IVA</th>' : ''}<th class="r">Subtotal</th></tr></thead><tbody>
+${v.items.map((d) => `<tr><td>${esc(d.nombre)}</td><td class="r">${d.cantidad} ${esc(d.unidad || '')}</td><td class="r">${$(d.precio)}</td>${discrimina ? `<td class="r">${$(d.imp)}</td>` : ''}<td class="r">${$(d.base)}</td></tr>`).join('')}
 </tbody></table>
-<p class="right">Neto: $ ${f.neto || 0}<br>IVA: $ ${f.iva || 0}</p>
-<div class="total right">TOTAL: $ ${f.total}</div>
-<div class="cae"><b>CAE:</b> ${f.cae}<br><b>Vencimiento CAE:</b> ${f.vencimiento}${f.demo ? '<br><small>(modo demostración)</small>' : ''}</div>
-</body></html>`);
-});
+<div class="tot">${discrimina ? `Neto gravado: ${$(v.neto)}<br>IVA: ${$(v.iva)}<br>` : ''}TOTAL: <b>${$(v.total)}</b></div>
+</div>
+<div class="pie"><img src="${qr}" width="110" height="110" alt="QR ARCA"><div><b>CAE N°:</b> ${esc(v.cae)}<br><b>Vencimiento CAE:</b> ${esc(v.vencimiento)}<br><small>Comprobante autorizado por ARCA</small></div></div>
+</div></body></html>`);
+}));
 
-app.post('/api/reset', (req, res) => { store.reset(); ok(res, {}); });
+// ---------- Inicio ----------
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-// Si el puerto está ocupado en la PC del alumno, prueba el siguiente.
-// En Hostinger (PORT definido) usa siempre el puerto asignado.
-function iniciar(port, intentos = 10) {
+function iniciar(port, intentosPuerto = 10) {
   const server = app.listen(port, '0.0.0.0', () => {
-    console.log(`ARCA Admin corriendo en http://localhost:${port}  [${config.demo ? 'DEMO' : 'ARCA REAL'}${config.demo ? '' : config.production ? ' · PRODUCCIÓN' : ' · HOMOLOGACIÓN'}]`);
+    console.log(`Gestión ARCA corriendo en http://localhost:${port}  [${config.demo ? 'DEMO' : config.production ? 'ARCA PRODUCCIÓN' : 'ARCA HOMOLOGACIÓN'}]`);
   });
   server.on('error', (e) => {
-    if (e.code === 'EADDRINUSE' && !process.env.PORT && intentos > 0) {
+    if (e.code === 'EADDRINUSE' && !process.env.PORT && intentosPuerto > 0) {
       console.log(`El puerto ${port} está ocupado, probando ${port + 1}...`);
-      iniciar(port + 1, intentos - 1);
+      iniciar(port + 1, intentosPuerto - 1);
     } else {
       throw e;
     }

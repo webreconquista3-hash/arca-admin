@@ -14,3 +14,4 @@ certs/
 *.csr
 *.pem
 data/tickets/
+borrar/

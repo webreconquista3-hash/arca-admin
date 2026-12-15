@@ -1,5 +1,6 @@
 // Genera la clave privada y el CSR para pedir el certificado en ARCA (WSASS).
-// Uso: npm run csr -- <CUIT> "<Razón social>"
+// Uso: npm run csr -- <CUIT> "<Razón social>" [alias]
+// El alias (CN) debe coincidir con el alias del certificado en ARCA.
 // No necesita openssl: funciona igual en Windows, Mac y Linux.
 const fs = require('fs');
 const path = require('path');
@@ -7,6 +8,7 @@ const forge = require('node-forge');
 
 const cuit = String(process.argv[2] || '').replace(/\D/g, '');
 const empresa = process.argv[3] || 'Mi Empresa';
+const alias = process.argv[4] || 'arcaadmin';
 if (cuit.length !== 11) {
   console.error('Indicá un CUIT válido de 11 dígitos. Ej: npm run csr -- 20123456789 "Mi Empresa"');
   process.exit(1);
@@ -29,7 +31,7 @@ csr.publicKey = keys.publicKey;
 csr.setSubject([
   { shortName: 'C', value: 'AR' },
   { shortName: 'O', value: empresa },
-  { shortName: 'CN', value: 'arcaadmin' },
+  { shortName: 'CN', value: alias },
   { type: '2.5.4.5', value: `CUIT ${cuit}` }, // serialNumber
 ]);
 csr.sign(keys.privateKey, forge.md.sha256.create());
