@@ -2,7 +2,7 @@
 
 Software administrativo que emite facturas en ARCA. Funciona sin certificados (modo demo) y también con certificados reales de homologación.
 
-**Alumnos: abrí [PASOS.md](PASOS.md) para descargar y correr el proyecto paso a paso.**
+**Alumnos: abrí [PASOS-PARA-IA.md](PASOS-PARA-IA.md). No escribas comandos: copiá y pegá el texto en tu IA y ella hace todo.**
 
 ## En tu computadora (3 pasos)
 
