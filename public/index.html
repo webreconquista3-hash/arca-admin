@@ -13,8 +13,12 @@
     <nav>
       <button class="nav active" data-vista="resumen">▦ <span>Resumen</span></button>
       <button class="nav" data-vista="clientes">◉ <span>Clientes</span></button>
+      <button class="nav" data-vista="proveedores">◍ <span>Proveedores</span></button>
       <button class="nav" data-vista="productos">▣ <span>Productos</span></button>
       <button class="nav" data-vista="facturas">▤ <span>Facturas</span></button>
+      <button class="nav" data-vista="compras">▥ <span>Compras</span></button>
+      <button class="nav" data-vista="caja">◫ <span>Caja</span></button>
+      <button class="nav" data-vista="reportes">◈ <span>Reportes</span></button>
       <button class="nav" data-vista="ajustes">⚙ <span>Ajustes</span></button>
     </nav>
     <div class="side-foot">Hecho con IA<br><b>+ Hostinger</b></div>
@@ -31,6 +35,10 @@
 
     <section id="vista-resumen" class="vista active">
       <div class="cards" id="cards"></div>
+      <div class="panel">
+        <div class="panel-head"><h2>Ventas vs compras por mes</h2></div>
+        <div class="chart" id="chartMensual"></div>
+      </div>
       <div class="panel">
         <div class="panel-head"><h2>Últimas facturas</h2><button class="link" data-vista="facturas">Ver todas →</button></div>
         <table><thead><tr><th>N°</th><th>Tipo</th><th>Cliente</th><th>CAE</th><th class="right">Total</th><th></th></tr></thead>
@@ -51,16 +59,29 @@
       </div>
     </section>
 
+    <section id="vista-proveedores" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Proveedores</h2><button class="btn" id="addProveedor">+ Agregar proveedor</button></div>
+        <form id="formProveedor" class="inline-form hidden">
+          <input name="nombre" placeholder="Razón social del proveedor" required>
+          <input name="cuit" placeholder="CUIT">
+          <button class="btn primary">Guardar</button>
+        </form>
+        <table><thead><tr><th>Nombre</th><th>CUIT</th></tr></thead><tbody id="proveedoresTabla"></tbody></table>
+      </div>
+    </section>
+
     <section id="vista-productos" class="vista">
       <div class="panel">
         <div class="panel-head"><h2>Productos y servicios</h2><button class="btn" id="addProducto">+ Agregar producto</button></div>
         <form id="formProducto" class="inline-form hidden">
           <input name="nombre" placeholder="Nombre del producto" required>
-          <input name="precio" type="number" placeholder="Precio" required>
+          <input name="costo" type="number" placeholder="Costo" required>
+          <input name="precio" type="number" placeholder="Precio de venta" required>
           <select name="iva"><option value="5">IVA 21%</option><option value="4">IVA 10,5%</option><option value="6">IVA 27%</option></select>
           <button class="btn primary">Guardar</button>
         </form>
-        <table><thead><tr><th>Concepto</th><th class="right">Precio</th><th>IVA</th></tr></thead><tbody id="productosTabla"></tbody></table>
+        <table><thead><tr><th>Concepto</th><th class="right">Costo</th><th class="right">Precio</th><th class="right">Margen</th><th>IVA</th></tr></thead><tbody id="productosTabla"></tbody></table>
       </div>
     </section>
 
@@ -72,11 +93,44 @@
       </div>
     </section>
 
-    <section id="vista-ajustes" class="vista">
+    <section id="vista-compras" class="vista">
       <div class="panel">
-        <div class="panel-head"><h2>Ajustes</h2></div>
-        <div class="ajustes" id="ajustes"></div>
+        <div class="panel-head"><h2>Compras</h2><button class="btn" id="addCompra">+ Registrar compra</button></div>
+        <form id="formCompra" class="hidden">
+          <div class="grid2"><label>Proveedor<select name="proveedor" id="cProveedor"></select></label>
+          <label>Fecha<input name="fecha" type="date"></label></div>
+          <div class="items" id="itemsCompra"></div>
+          <button type="button" class="btn" id="addItemCompra">+ Agregar ítem</button>
+          <div class="totales" id="totalCompra"></div>
+          <button class="btn primary">Guardar compra</button>
+        </form>
+        <table><thead><tr><th>Fecha</th><th>Proveedor</th><th class="right">Total</th></tr></thead><tbody id="comprasTabla"></tbody></table>
       </div>
+    </section>
+
+    <section id="vista-caja" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Caja</h2><button class="btn" id="addCaja">+ Registrar movimiento</button></div>
+        <form id="formCaja" class="inline-form hidden">
+          <select name="tipo"><option value="ingreso">Ingreso</option><option value="egreso">Egreso</option></select>
+          <input name="concepto" placeholder="Concepto" required>
+          <input name="monto" type="number" placeholder="Monto" required>
+          <input name="fecha" type="date">
+          <button class="btn primary">Guardar</button>
+        </form>
+        <table><thead><tr><th>Fecha</th><th>Concepto</th><th>Origen</th><th class="right">Ingreso</th><th class="right">Egreso</th></tr></thead><tbody id="cajaTabla"></tbody></table>
+      </div>
+    </section>
+
+    <section id="vista-reportes" class="vista">
+      <div class="panel"><div class="panel-head"><h2>Ventas por cliente</h2></div><table><thead><tr><th>Cliente</th><th class="right">Facturas</th><th class="right">Total</th></tr></thead><tbody id="rCliente"></tbody></table></div>
+      <div class="panel"><div class="panel-head"><h2>Ventas por producto</h2></div><table><thead><tr><th>Producto</th><th class="right">Unidades</th><th class="right">Total</th></tr></thead><tbody id="rProducto"></tbody></table></div>
+      <div class="panel"><div class="panel-head"><h2>Compras por proveedor</h2></div><table><thead><tr><th>Proveedor</th><th class="right">Compras</th><th class="right">Total</th></tr></thead><tbody id="rProveedor"></tbody></table></div>
+      <div class="panel"><div class="panel-head"><h2>Compras por producto</h2></div><table><thead><tr><th>Producto</th><th class="right">Unidades</th><th class="right">Total</th></tr></thead><tbody id="rCompraProducto"></tbody></table></div>
+    </section>
+
+    <section id="vista-ajustes" class="vista">
+      <div class="panel"><div class="panel-head"><h2>Ajustes</h2></div><div class="ajustes" id="ajustes"></div></div>
     </section>
   </main>
 </div>

@@ -10,30 +10,97 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const ok = (res, data) => res.json({ ok: true, ...data });
 const fail = (res, e) => res.status(400).json({ ok: false, error: e.message || String(e) });
+const sum = (arr, key) => arr.reduce((s, x) => s + (Number(x[key]) || 0), 0);
 
-app.get('/api/estado', (req, res) => ok(res, {
-  ...store.get(),
-  config: { demo: config.demo, cuit: config.cuit, puntoVenta: config.puntoVenta },
-}));
+function grupo(arr, key, campos) {
+  const out = {};
+  for (const x of arr) {
+    const k = x[key] || '—';
+    out[k] = out[k] || { nombre: k, total: 0, cantidad: 0 };
+    out[k].total += Number(x[campos.total]) || 0;
+    out[k].cantidad += 1;
+  }
+  return Object.values(out).sort((a, b) => b.total - a.total);
+}
 
-app.post('/api/clientes', (req, res) => {
-  try {
-    const c = req.body;
-    if (!c.nombre || !c.cuit) throw new Error('Nombre y CUIT son obligatorios');
-    c.id = Date.now();
-    store.get().clientes.push(c);
-    store.save();
-    ok(res, { cliente: c });
-  } catch (e) { fail(res, e); }
+function metricas(s) {
+  const ventas = sum(s.facturas, 'total');
+  const compras = sum(s.compras, 'total');
+  const costoVentas = s.facturas.reduce((a, f) => a + (f.detalle || []).reduce((b, d) => b + (Number(d.costo) || 0) * d.cantidad, 0), 0);
+  const gastos = sum(s.caja.filter((c) => c.origen === 'gasto'), 'monto');
+  const caja = s.caja.reduce((a, c) => a + (c.tipo === 'ingreso' ? c.monto : -c.monto), 0);
+  return {
+    ventas: Math.round(ventas * 100) / 100,
+    compras: Math.round(compras * 100) / 100,
+    gastos: Math.round(gastos * 100) / 100,
+    costoVentas: Math.round(costoVentas * 100) / 100,
+    caja: Math.round(caja * 100) / 100,
+    balance: Math.round((ventas - compras - gastos) * 100) / 100,
+    gananciaBruta: Math.round((ventas - costoVentas) * 100) / 100,
+    gananciaNeta: Math.round((ventas - costoVentas - gastos) * 100) / 100,
+  };
+}
+
+function reportes(s) {
+  const detalleVentas = s.facturas.flatMap((f) => (f.detalle || []).map((d) => ({ ...d, fecha: f.fecha })));
+  const detalleCompras = s.compras.flatMap((c) => (c.detalle || []).map((d) => ({ ...d, fecha: c.fecha })));
+  const mensual = {};
+  for (const f of s.facturas) {
+    const m = f.fecha.slice(0, 7);
+    mensual[m] = mensual[m] || { mes: m, ventas: 0, compras: 0 };
+    mensual[m].ventas += Number(f.total) || 0;
+  }
+  for (const c of s.compras) {
+    const m = c.fecha.slice(0, 7);
+    mensual[m] = mensual[m] || { mes: m, ventas: 0, compras: 0 };
+    mensual[m].compras += Number(c.total) || 0;
+  }
+  return {
+    ventasPorCliente: grupo(s.facturas, 'cliente', { total: 'total' }),
+    ventasPorProducto: Object.values(detalleVentas.reduce((o, d) => {
+      o[d.nombre] = o[d.nombre] || { nombre: d.nombre, total: 0, cantidad: 0 };
+      o[d.nombre].total += d.precio * d.cantidad;
+      o[d.nombre].cantidad += d.cantidad;
+      return o;
+    }, {})).sort((a, b) => b.total - a.total),
+    comprasPorProveedor: grupo(s.compras, 'proveedor', { total: 'total' }),
+    comprasPorProducto: Object.values(detalleCompras.reduce((o, d) => {
+      o[d.nombre] = o[d.nombre] || { nombre: d.nombre, total: 0, cantidad: 0 };
+      o[d.nombre].total += d.base;
+      o[d.nombre].cantidad += d.cantidad;
+      return o;
+    }, {})).sort((a, b) => b.total - a.total),
+    mensual: Object.values(mensual).sort((a, b) => a.mes.localeCompare(b.mes)),
+  };
+}
+
+app.get('/api/estado', (req, res) => {
+  const s = store.get();
+  ok(res, {
+    clientes: s.clientes, proveedores: s.proveedores, productos: s.productos,
+    facturas: s.facturas, compras: s.compras, caja: s.caja,
+    metricas: metricas(s), reportes: reportes(s),
+    config: { demo: config.demo, cuit: config.cuit, puntoVenta: config.puntoVenta },
+  });
 });
+
+const alta = (lista, campo) => (req, res) => {
+  try {
+    const x = { ...req.body, id: Date.now() };
+    if (!x.nombre) throw new Error('El nombre es obligatorio');
+    store.get()[lista].push(x);
+    store.save();
+    ok(res, { [campo]: x });
+  } catch (e) { fail(res, e); }
+};
+
+app.post('/api/clientes', alta('clientes', 'cliente'));
+app.post('/api/proveedores', alta('proveedores', 'proveedor'));
 
 app.post('/api/productos', (req, res) => {
   try {
-    const p = req.body;
-    if (!p.nombre || !p.precio) throw new Error('Nombre y precio son obligatorios');
-    p.id = Date.now();
-    p.precio = Number(p.precio);
-    p.iva = Number(p.iva || 5);
+    const p = { ...req.body, id: Date.now(), precio: Number(req.body.precio), costo: Number(req.body.costo || 0), iva: Number(req.body.iva || 5) };
+    if (!p.nombre) throw new Error('El nombre es obligatorio');
     store.get().productos.push(p);
     store.save();
     ok(res, { producto: p });
@@ -44,21 +111,42 @@ app.post('/api/facturas', async (req, res) => {
   try {
     const f = await emitir(req.body, store);
     store.get().facturas.unshift({
-      id: Date.now(),
-      numero: f.numero,
-      tipo: f.tipo,
-      cliente: f.cliente.nombre,
-      total: f.total,
-      cae: f.cae,
-      vencimiento: f.vencimiento,
-      fecha: f.fecha,
-      demo: f.demo,
-      detalle: f.detalle,
-      neto: f.neto,
-      iva: f.iva,
+      id: Date.now(), numero: f.numero, tipo: f.tipo, cliente: f.cliente.nombre,
+      fecha: f.fecha, neto: f.neto, iva: f.iva, total: f.total, costo: f.costo,
+      cae: f.cae, vencimiento: f.vencimiento, demo: f.demo, detalle: f.detalle,
+    });
+    store.get().caja.unshift({
+      id: Date.now(), fecha: f.fecha, tipo: 'ingreso',
+      concepto: `${f.tipo} N° ${f.numero} · ${f.cliente.nombre}`, monto: f.total, origen: 'venta',
     });
     store.save();
     ok(res, { factura: f });
+  } catch (e) { fail(res, e); }
+});
+
+app.post('/api/compras', (req, res) => {
+  try {
+    const c = req.body;
+    const detalle = c.detalle.map((d) => ({ ...d, base: Number(d.cantidad) * Number(d.costo) }));
+    const total = Math.round(detalle.reduce((s, d) => s + d.base, 0) * 100) / 100;
+    const compra = { id: Date.now(), proveedor: c.proveedor, fecha: c.fecha || new Date().toISOString().slice(0, 10), total, detalle };
+    store.get().compras.unshift(compra);
+    store.get().caja.unshift({
+      id: Date.now() + 1, fecha: compra.fecha, tipo: 'egreso',
+      concepto: `Compra a ${compra.proveedor}`, monto: total, origen: 'compra',
+    });
+    store.save();
+    ok(res, { compra });
+  } catch (e) { fail(res, e); }
+});
+
+app.post('/api/caja', (req, res) => {
+  try {
+    const m = { ...req.body, id: Date.now(), monto: Number(req.body.monto), origen: req.body.origen || 'gasto' };
+    if (!m.concepto || !m.monto) throw new Error('Concepto y monto son obligatorios');
+    store.get().caja.unshift(m);
+    store.save();
+    ok(res, { movimiento: m });
   } catch (e) { fail(res, e); }
 });
 

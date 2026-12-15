@@ -1,6 +1,6 @@
 # ARCA Admin
 
-Software administrativo que emite facturas en ARCA. Funciona sin certificados (modo demo) y también con certificados reales de homologación.
+Sistema administrativo completo: clientes, proveedores, productos con costo, facturas electrónicas en ARCA, compras, caja, balance, ganancias y reportes de ventas/compras. Funciona sin certificados (modo demo) y también con certificados reales de homologación.
 
 **Alumnos: abrí [PASOS-PARA-IA.md](PASOS-PARA-IA.md). No escribas comandos: copiá y pegá el texto en tu IA y ella hace todo.**
 
@@ -14,7 +14,7 @@ Software administrativo que emite facturas en ARCA. Funciona sin certificados (m
    ```
 3. Entrá a **http://localhost:3000**
 
-Listo. Ya podés cargar clientes, productos y emitir facturas con CAE.
+Listo. Ya podés cargar clientes y proveedores, registrar productos con costo y precio, emitir facturas con CAE, registrar compras y movimientos de caja, y ver balance, ganancias y reportes.
 
 ## Facturar con mi ARCA
 
@@ -31,9 +31,20 @@ Abrí [PASOS-MI-ARCA.md](PASOS-MI-ARCA.md): explica qué hacer en WSASS y qué t
 ## Estructura
 
 ```
-server.js          servidor y API
-lib/config.js      configuración
+server.js          servidor, API, métricas y reportes
+lib/config.js      configuración (.env)
 lib/store.js       datos guardados en data/state.json
-lib/arca.js        emisión de comprobantes (demo o real)
-public/            interfaz web
+lib/arca.js        emisión de comprobantes (demo o real) y cálculo de costos
+public/            interfaz web (resumen, clientes, proveedores, productos,
+                   facturas, compras, caja, reportes y ajustes)
 ```
+
+## Qué calcula
+
+- **Ventas**: total de facturas emitidas.
+- **Compras**: total de compras registradas.
+- **Costo de ventas**: suma del costo de los ítems facturados.
+- **Ganancia bruta**: ventas − costo de ventas.
+- **Ganancia neta**: ganancia bruta − gastos de caja.
+- **Balance**: ventas − compras − gastos.
+- **Reportes**: ventas por cliente y por producto, compras por proveedor y por producto, y ventas vs compras por mes.
