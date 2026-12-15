@@ -16,18 +16,9 @@ Software administrativo que emite facturas en ARCA. Funciona sin certificados (m
 
 Listo. Ya podés cargar clientes, productos y emitir facturas con CAE.
 
-## Pasar a ARCA de verdad (opcional)
+## Facturar con mi ARCA
 
-1. Copiá `.env.example` → `.env`.
-2. Abrí `.env` y completá:
-   ```
-   DEMO=false
-   CUIT=tu_cuit
-   CERT=-----BEGIN CERTIFICATE----- ...
-   KEY=-----BEGIN PRIVATE KEY----- ...
-   ```
-   (Certificado y clave se obtienen en la web de ARCA → WSASS, para homologación.)
-3. Volvé a correr `npm start`.
+Abrí [PASOS-MI-ARCA.md](PASOS-MI-ARCA.md): explica qué hacer en WSASS y qué texto pegarle a tu IA para que genere el CSR, configure `.env` y emita una prueba en homologación.
 
 ## Subirlo a Hostinger
 
