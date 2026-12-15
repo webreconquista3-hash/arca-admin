@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ARCA Admin</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">A</span><div><b>ARCA</b><small>Admin</small></div></div>
+    <nav>
+      <button class="nav active" data-vista="resumen">▦ <span>Resumen</span></button>
+      <button class="nav" data-vista="clientes">◉ <span>Clientes</span></button>
+      <button class="nav" data-vista="productos">▣ <span>Productos</span></button>
+      <button class="nav" data-vista="facturas">▤ <span>Facturas</span></button>
+      <button class="nav" data-vista="ajustes">⚙ <span>Ajustes</span></button>
+    </nav>
+    <div class="side-foot">Hecho con IA<br><b>+ Hostinger</b></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><h1 id="titulo">Resumen</h1><p id="subtitulo">Todo lo de tu negocio en un solo lugar</p></div>
+      <div class="top-actions">
+        <span class="badge" id="modoBadge">MODO DEMO</span>
+        <button class="btn primary" id="nuevaFactura">+ Nueva factura</button>
+      </div>
+    </header>
+
+    <section id="vista-resumen" class="vista active">
+      <div class="cards" id="cards"></div>
+      <div class="panel">
+        <div class="panel-head"><h2>Últimas facturas</h2><button class="link" data-vista="facturas">Ver todas →</button></div>
+        <table><thead><tr><th>N°</th><th>Tipo</th><th>Cliente</th><th>CAE</th><th class="right">Total</th><th></th></tr></thead>
+          <tbody id="ultimasTabla"></tbody></table>
+      </div>
+    </section>
+
+    <section id="vista-clientes" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Clientes</h2><button class="btn" id="addCliente">+ Agregar cliente</button></div>
+        <form id="formCliente" class="inline-form hidden">
+          <input name="nombre" placeholder="Razón social" required>
+          <input name="cuit" placeholder="CUIT (30-12345678-9)" required>
+          <input name="iva" placeholder="Condición IVA" value="IVA Responsable Inscripto">
+          <button class="btn primary">Guardar</button>
+        </form>
+        <table><thead><tr><th>Nombre</th><th>CUIT</th><th>Condición IVA</th></tr></thead><tbody id="clientesTabla"></tbody></table>
+      </div>
+    </section>
+
+    <section id="vista-productos" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Productos y servicios</h2><button class="btn" id="addProducto">+ Agregar producto</button></div>
+        <form id="formProducto" class="inline-form hidden">
+          <input name="nombre" placeholder="Nombre del producto" required>
+          <input name="precio" type="number" placeholder="Precio" required>
+          <select name="iva"><option value="5">IVA 21%</option><option value="4">IVA 10,5%</option><option value="6">IVA 27%</option></select>
+          <button class="btn primary">Guardar</button>
+        </form>
+        <table><thead><tr><th>Concepto</th><th class="right">Precio</th><th>IVA</th></tr></thead><tbody id="productosTabla"></tbody></table>
+      </div>
+    </section>
+
+    <section id="vista-facturas" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Facturas emitidas</h2><button class="btn primary" id="nuevaFactura2">+ Nueva factura</button></div>
+        <table><thead><tr><th>N°</th><th>Fecha</th><th>Tipo</th><th>Cliente</th><th>CAE</th><th class="right">Total</th><th></th></tr></thead>
+          <tbody id="facturasTabla"></tbody></table>
+      </div>
+    </section>
+
+    <section id="vista-ajustes" class="vista">
+      <div class="panel">
+        <div class="panel-head"><h2>Ajustes</h2></div>
+        <div class="ajustes" id="ajustes"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="overlay hidden" id="overlay">
+  <div class="modal" id="modalFactura">
+    <div class="modal-head"><h2>Nueva factura</h2><button class="close" id="cerrarModal">✕</button></div>
+    <form id="formFactura">
+      <div class="grid2">
+        <label>Cliente<select name="cliente" id="fCliente" required></select></label>
+        <label>Tipo de comprobante<select name="tipo" id="fTipo">
+          <option>Factura A</option><option>Factura B</option><option>Factura C</option>
+        </select></label>
+      </div>
+      <div class="items" id="items"></div>
+      <button type="button" class="btn" id="addItem">+ Agregar ítem</button>
+      <div class="totales" id="totales"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="cancelar">Cancelar</button>
+        <button type="submit" class="btn primary" id="emitirBtn">⚡ Emitir en ARCA</button>
+      </div>
+    </form>
+    <div class="exito hidden" id="exito">
+      <div class="check">✓</div>
+      <h2>¡Factura autorizada!</h2>
+      <p>ARCA asignó el CAE correctamente.</p>
+      <div class="cae-box" id="caeBox"></div>
+      <div class="modal-foot">
+        <button class="btn" id="cerrarExito">Cerrar</button>
+        <button class="btn primary" id="verFactura">Ver factura →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="/js/app.js"></script>
+</body>
+</html>

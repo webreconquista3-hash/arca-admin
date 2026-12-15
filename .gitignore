@@ -1,0 +1,10 @@
+node_modules/
+data/*.json
+.env
+_sdk_pkg/
+*.tgz
+REA-ANALISIS.md
+srv.log
+err.log
+.DS_Store
+*.log
