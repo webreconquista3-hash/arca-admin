@@ -15,3 +15,5 @@ certs/
 *.pem
 data/tickets/
 borrar/
+data/arca/
+.claude/

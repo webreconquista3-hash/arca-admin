@@ -10,7 +10,8 @@ const sum = (arr, f) => arr.reduce((a, x) => a + (Number(typeof f === 'function'
 const r2 = (n) => Math.round(n * 100) / 100;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : '');
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const nroCbte = (v) => `${String(v.ptoVta || 1).padStart(5, '0')}-${String(v.numero).padStart(8, '0')}`;
+const cbteCorto = (v) => (/^Factura/.test(v.tipo) ? `${v.tipo} ${nroCbte(v)}` : `Venta sin factura N° ${v.numero}`);
+const nroCbte = (v) => `${String(v.ptoVta ?? 1).padStart(5, '0')}-${String(v.numero).padStart(8, '0')}`;
 const CC = 'Cuenta corriente';
 const CONDICIONES_IVA = ['Consumidor Final', 'Responsable Monotributo', 'IVA Responsable Inscripto', 'IVA Sujeto Exento', 'Monotributista Social'];
 const IVAS = [[5, '21%'], [4, '10,5%'], [6, '27%'], [3, '0%']];
@@ -78,9 +79,9 @@ function resultados(desde = periodo.desde, hasta = periodo.hasta) {
 }
 function movimientosCaja() {
   const m = [];
-  for (const v of S.ventas) if (v.medioPago !== CC) m.push({ fecha: v.fecha, concepto: `${v.tipo} ${nroCbte(v)} · ${v.cliente?.nombre || ''}`, medio: v.medioPago, monto: v.total, origen: 'Venta' });
+  for (const v of S.ventas) if (v.medioPago !== CC) m.push({ fecha: v.fecha, concepto: `${cbteCorto(v)} · ${v.cliente?.nombre || ''}`, medio: v.medioPago, monto: v.total, origen: 'Venta' });
   for (const c of S.cobros) m.push({ fecha: c.fecha, concepto: `Cobro a ${c.cliente}${c.nota ? ` · ${c.nota}` : ''}`, medio: c.medioPago, monto: c.monto, origen: 'Cobro', id: c.id, col: 'cobros' });
-  for (const x of S.movimientos) m.push({ fecha: x.fecha, concepto: x.concepto, medio: x.medioPago, monto: x.tipo === 'ingreso' ? x.monto : -x.monto, origen: x.tipo === 'ingreso' ? 'Ingreso manual' : 'Retiro / egreso', id: x.id, col: 'movimientos' });
+  for (const x of S.movimientos) m.push({ fecha: x.fecha, concepto: x.concepto, medio: x.medioPago, monto: x.tipo === 'ingreso' ? x.monto : -x.monto, origen: x.transferencia ? 'Transferencia' : x.tipo === 'ingreso' ? 'Ingreso manual' : 'Retiro / egreso', id: x.id, col: 'movimientos' });
   for (const c of S.compras) if (c.medioPago !== CC) m.push({ fecha: c.fecha, concepto: `Compra a ${c.proveedor}`, medio: c.medioPago, monto: -c.total, origen: 'Compra' });
   for (const g of S.gastos) if (g.medioPago !== CC) m.push({ fecha: g.fecha, concepto: `${g.categoria}${g.descripcion ? ` · ${g.descripcion}` : ''}`, medio: g.medioPago, monto: -g.monto, origen: 'Gasto' });
   for (const p of S.pagos) m.push({ fecha: p.fecha, concepto: `Pago a ${p.proveedor}${p.nota ? ` · ${p.nota}` : ''}`, medio: p.medioPago, monto: -p.monto, origen: 'Pago', id: p.id, col: 'pagos' });
@@ -103,8 +104,10 @@ const mediosSinCC = () => S.mediosPago.filter((m) => m !== CC);
 // ================= Navegación =================
 const VISTAS = {
   resumen: { t: 'Resumen', s: 'Cómo viene tu negocio', i: '◧', g: '' },
-  vender: { t: 'Nueva venta', s: 'Emití la factura electrónica en ARCA', i: '＋', g: 'Ventas' },
-  ventas: { t: 'Ventas', s: 'Facturas emitidas', i: '▤', g: 'Ventas' },
+  vender: { t: 'Nueva venta', s: 'Con factura de ARCA, sin factura o como presupuesto', i: '＋', g: 'Ventas' },
+  ventas: { t: 'Ventas', s: 'Todo lo que vendiste, con y sin factura', i: '▤', g: 'Ventas' },
+  presupuestos: { t: 'Presupuestos', s: 'Cotizaciones que se convierten en venta', i: '✎', g: 'Ventas' },
+  pedidos: { t: 'Pedidos web', s: 'Lo que te compran en la tienda online', i: '🛒', g: 'Ventas' },
   clientes: { t: 'Clientes', s: 'Datos y cuentas corrientes', i: '☺', g: 'Ventas' },
   productos: { t: 'Productos y stock', s: 'Precios, costos e inventario', i: '▣', g: 'Inventario' },
   compras: { t: 'Compras', s: 'Mercadería e insumos que compraste', i: '⇣', g: 'Inventario' },
@@ -121,7 +124,8 @@ function dibujarNav() {
   for (const [k, v] of Object.entries(VISTAS)) {
     if (k === 'vender' || (v.admin && !esAdmin())) continue;
     if (v.g !== grupo) { grupo = v.g; if (grupo) html += `<div class="grupo">${grupo}</div>`; }
-    const cnt = k === 'productos' && bajos ? `<span class="cnt" title="Productos con stock bajo">${bajos}</span>` : '';
+    const nuevos = cantPedidosNuevos();
+    const cnt = k === 'pedidos' && nuevos ? `<span class="cnt azul" title="Pedidos nuevos">${nuevos}</span>` : k === 'productos' && bajos ? `<span class="cnt" title="Productos con stock bajo">${bajos}</span>` : '';
     html += `<button class="nav ${vista === k ? 'active' : ''}" data-ir="${k}"><i>${v.i}</i><span>${v.t}</span>${cnt}</button>`;
   }
   $('#nav').innerHTML = html;
@@ -143,13 +147,14 @@ function render() {
   $('#subtitulo').textContent = v.s;
   $('#topActions').innerHTML = '';
   dibujarNav();
-  const fn = { resumen: vResumen, vender: vVender, ventas: vVentas, clientes: vClientes, productos: vProductos, compras: vCompras, proveedores: vProveedores, gastos: vGastos, caja: vCaja, reportes: vReportes, config: vConfig }[vista];
+  const fn = { resumen: vResumen, vender: vVender, ventas: vVentas, presupuestos: vPresupuestos, pedidos: vPedidos, clientes: vClientes, productos: vProductos, compras: vCompras, proveedores: vProveedores, gastos: vGastos, caja: vCaja, reportes: vReportes, config: vConfig }[vista];
   $('#vista').innerHTML = fn();
   bindPeriodo();
   (BIND[vista] || (() => {}))();
 }
 async function recargar() {
   S = await api('/api/estado');
+  pedidosNuevos = null;
   $('#nombreNegocio').textContent = S.negocio.nombre;
   $('#logoLetra').textContent = (S.negocio.nombre || 'G').trim()[0].toUpperCase();
   $('#rubroNegocio').textContent = S.negocio.condicion === 'ri' ? 'Responsable Inscripto' : 'Monotributo';
@@ -170,7 +175,9 @@ function vResumen() {
   const porCobrar = sum(S.clientes, (c) => Math.max(0, deudaCliente(c.id)));
   const porPagar = sum(S.proveedores, (p) => Math.max(0, deudaProveedor(p.id)));
   const alertas = [];
-  if (S.config.demo) alertas.push(`<div class="alerta amarillo"><span>⚠ Estás en <b>modo demostración</b>: las facturas no se envían a ARCA.</span></div>`);
+  if (S.config.demo) alertas.push(`<div class="alerta amarillo"><span>⚠ Estás en <b>modo demostración</b>: las facturas no se envían a ARCA.</span>${esAdmin() && !S.config.porEnv && !S.config.envDemo ? '<button class="btn sm" data-ir="config">Conectar ARCA</button>' : ''}</div>`);
+  const pn = cantPedidosNuevos();
+  if (pn) alertas.push(`<div class="alerta azul"><span>🛒 Tenés <b>${pn} pedido${pn > 1 ? 's' : ''} nuevo${pn > 1 ? 's' : ''}</b> de la tienda online.</span><button class="btn sm" data-ir="pedidos">Ver pedidos</button></div>`);
   const bajos = stockBajo();
   if (bajos.length) alertas.push(`<div class="alerta rojo"><span>▣ <b>${bajos.length} producto${bajos.length > 1 ? 's' : ''} con stock bajo:</b> ${bajos.slice(0, 4).map((p) => h(p.nombre)).join(', ')}${bajos.length > 4 ? '…' : ''}</span><button class="btn sm" data-ir="productos">Ver</button></div>`);
   const fp = fijosPendientes();
@@ -230,43 +237,58 @@ function barras(pares, rojo) {
 const vacio = (t, s = '') => `<div class="vacio"><b>${h(t)}</b>${h(s)}</div>`;
 
 // ================= Vender =================
+const SIN_FACTURA = 'Sin factura';
+const esFiscal = (t) => /^Factura [ABC]$/.test(t);
+const tituloCbte = (v) => (v.tipo === 'Presupuesto' ? 'Presupuesto' : esFiscal(v.tipo) ? v.tipo : 'Venta sin factura');
+let desdePresupuesto = null; // presupuesto que se está convirtiendo en venta
+
 function vVender() {
   if (ultimaVenta) {
     const v = ultimaVenta;
-    return `<div class="card" style="max-width:560px;margin:auto"><div class="exito"><div class="ico">✓</div>
-      <h2>${h(v.tipo)} ${nroCbte(v)} emitida</h2><p class="muted">${h(v.cliente.nombre)} · ${h(v.medioPago)}</p>
-      <div class="cae">CAE ${h(v.cae)}<br>Vence ${h(v.vencimiento)}${v.demo ? '<br><b>Demostración: sin valor fiscal</b>' : ''}</div>
+    const fiscal = esFiscal(v.tipo);
+    return `<div class="card" style="max-width:580px;margin:auto"><div class="exito"><div class="ico">✓</div>
+      <h2>${fiscal ? `${h(v.tipo)} ${nroCbte(v)} emitida` : `Venta N° ${v.numero} registrada`}</h2><p class="muted">${h(v.cliente.nombre)} · ${h(v.medioPago)}</p>
+      ${fiscal ? `<div class="cae">CAE ${h(v.cae)}<br>Vence ${fechaCorta(v.vencimiento)}${v.demo ? '<br><b>Demostración: sin valor fiscal</b>' : ''}</div>` : `<div class="cae">Sin factura · comprobante interno<br>Ya entró a ${h(v.medioPago)}${v.medioPago === CC ? ' (queda debiendo)' : ''}</div>`}
       <h2 style="color:var(--pri)">${money(v.total)}</h2>
-      <div class="acciones" style="justify-content:center"><button class="btn pri" data-a="verComprobante" data-id="${v.id}">🖨 Ver / imprimir factura</button><button class="btn" data-a="otraVenta">＋ Otra venta</button></div></div></div>`;
+      ${S.email.activo ? (v.email?.enviado ? `<p class="ayuda">✉ Enviada por mail a <b>${h(v.email.para)}</b></p>` : v.email?.error ? `<p class="ayuda" style="color:var(--bad)">✉ No se pudo enviar a ${h(v.email.para)}: ${h(v.email.error)}</p>` : '') : ''}
+      <div class="acciones" style="justify-content:center;flex-wrap:wrap"><button class="btn pri" data-a="verComprobante" data-id="${v.id}">🖨 Imprimir A4</button><button class="btn" data-a="verTicket" data-id="${v.id}">🧾 Ticket</button>${S.email.activo ? `<button class="btn" data-a="enviarMail" data-id="${v.id}">✉ ${v.email?.enviado ? 'Reenviar' : 'Enviar'} por mail</button>` : ''}<button class="btn" data-a="otraVenta">＋ Otra venta</button></div></div></div>`;
   }
   const mono = S.negocio.condicion === 'monotributo';
-  const tipos = mono ? ['Factura C'] : ['Factura B', 'Factura A'];
+  const tipos = [...(mono ? [['Factura C', 'Factura C (ARCA)']] : [['Factura B', 'Factura B (ARCA)'], ['Factura A', 'Factura A (ARCA)']]), [SIN_FACTURA, 'Sin factura (comprobante interno)']];
+  const p = desdePresupuesto;
   return `
-  <datalist id="dlProductos">${S.productos.filter((p) => p.activo !== false).map((p) => `<option value="${h(p.nombre)}">${p.tipo === 'producto' ? `Stock: ${num(p.stock)}` : 'Servicio'} · ${money(p.precio)}</option>`).join('')}</datalist>
+  <datalist id="dlProductos">${S.productos.filter((x) => x.activo !== false).map((x) => `<option value="${h(x.nombre)}">${x.tipo === 'producto' ? `Stock: ${num(x.stock)}` : 'Servicio'} · ${money(x.precio)}</option>`).join('')}</datalist>
+  ${p ? `<div class="alerta azul"><span>Convirtiendo en venta el <b>${p.origen === 'pedido' ? 'pedido web' : 'presupuesto'} N° ${p.numero}</b> de ${h(p.cliente?.nombre)}. Revisá los precios y elegí con o sin factura.</span><button class="btn sm" data-a="cancelarPresu">Cancelar</button></div>` : ''}
   <div class="venta-layout">
     <div class="card">
       <h3>Qué vendés</h3>
-      <div class="items-head"><span>Producto o servicio</span><span>Cantidad</span><span>Precio${mono ? '' : ' sin IVA'}</span><span class="sub r">Subtotal</span><span></span></div>
+      <div class="items-head"><span>Producto o servicio</span><span>Cantidad</span><span id="hPrecio">Precio${mono ? '' : ' sin IVA'}</span><span class="sub r">Subtotal</span><span></span></div>
       <div class="items" id="items"></div>
       <button class="btn sm" id="masItem" style="margin-top:10px">＋ Agregar otro</button>
-      <p class="ayuda" style="margin-top:10px">Escribí para buscar en tus productos. Si no existe, se factura igual como ítem suelto.</p>
+      <p class="ayuda" style="margin-top:10px">Escribí para buscar en tus productos. Si no existe, se vende igual como ítem suelto.</p>
     </div>
     <div class="card">
       <h3>Datos de la venta</h3>
       <div class="form" style="grid-template-columns:1fr">
         <label class="f">Cliente
-          <select id="vCliente">${opciones(S.clientes.map((c) => [c.id, `${c.nombre}${c.cuit ? ` (${c.cuit})` : ''}`]), '', 'Consumidor final')}</select>
+          <select id="vCliente">${opciones(S.clientes.map((c) => [c.id, `${c.nombre}${c.cuit ? ` (${c.cuit})` : ''}`]), p?.clienteId || '', 'Consumidor final')}</select>
           <span class="ayuda"><button class="link" style="color:var(--pri)" data-a="nuevoClienteVenta">＋ Cliente nuevo</button></span>
         </label>
-        <label class="f">Comprobante<select id="vTipo">${opciones(tipos)}</select></label>
-        <label class="f">Medio de pago<select id="vMedio">${opciones(S.mediosPago, 'Efectivo')}</select></label>
-        <label class="f">Nota interna (opcional)<input id="vNota" placeholder="No sale en la factura"></label>
+        ${S.email.activo ? `<label class="f" id="vEmailBox">Email del cliente (opcional)<input id="vEmail" type="email" placeholder="Para mandarle el comprobante" value="${h(p && !p.clienteId ? p.cliente?.email || '' : '')}"></label>` : ''}
+        <label class="f">Comprobante<select id="vTipo">${opciones(tipos, p?.tipoFactura && tipos.some((t) => t[0] === p.tipoFactura) ? p.tipoFactura : '')}</select></label>
+        <label class="f">Cobro en<select id="vMedio">${opciones(S.mediosPago, p?.medioPago || 'Efectivo')}</select><span class="ayuda">Caja, banco o billetera donde entra la plata</span></label>
+        <label class="f">Nota (opcional)<input id="vNota" placeholder="Interna; en el presupuesto sale como observación"></label>
       </div>
       <div class="total-venta"><span>Total</span><b id="vTotal">$ 0,00</b></div>
       <div id="vDetalleIva" class="ayuda" style="margin-top:6px"></div>
-      <button class="btn pri" id="emitir" style="width:100%;justify-content:center;margin-top:14px;padding:13px">⚡ Emitir factura${S.config.demo ? ' (demo)' : ' en ARCA'}</button>
+      <button class="btn pri" id="emitir" style="width:100%;justify-content:center;margin-top:14px;padding:13px"></button>
+      ${p ? '' : `<button class="btn" id="guardarPresu" style="width:100%;justify-content:center;margin-top:8px">📝 Guardar como presupuesto</button>`}
     </div>
   </div>`;
+}
+function textoEmitir() {
+  const t = $('#vTipo').value;
+  $('#emitir').textContent = esFiscal(t) ? `⚡ Emitir ${t}${S.config.demo ? ' (demo)' : ' en ARCA'}` : '✓ Registrar venta sin factura';
 }
 function filaItem() {
   const d = document.createElement('div');
@@ -303,33 +325,209 @@ function totalVenta() {
     $('.sub', d).textContent = money(st);
     const p = S.productos.find((x) => String(x.id) === d.dataset.pid);
     neto += st;
-    if (tipo !== 'Factura C') iva += st * tasa[p?.iva || 5];
+    if (tipo === 'Factura A' || tipo === 'Factura B') iva += st * tasa[p?.iva || 5];
   });
   $('#vTotal').textContent = money(neto + iva);
-  $('#vDetalleIva').textContent = tipo === 'Factura C' ? '' : `Neto ${money(neto)} + IVA ${money(iva)}`;
+  const discrimina = tipo === 'Factura A' || tipo === 'Factura B';
+  $('#vDetalleIva').textContent = discrimina ? `Neto ${money(neto)} + IVA ${money(iva)}` : '';
+  $('#hPrecio').textContent = discrimina ? 'Precio sin IVA' : 'Precio';
 }
 
 // ================= Ventas =================
 function tablaVentas(lista, corta) {
   if (!lista.length) return vacio('Todavía no hay ventas', corta ? '' : 'Tocá “Nueva venta” para emitir tu primera factura.');
   return `<div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Comprobante</th><th>Cliente</th>${corta ? '' : '<th>Pago</th><th class="r">Ganancia</th>'}<th class="r">Total</th><th></th></tr></thead><tbody>
-  ${lista.map((v) => `<tr><td class="nowrap">${fechaCorta(v.fecha)}</td><td class="nowrap">${h(v.tipo.replace('Factura ', 'FC '))} ${nroCbte(v)}${v.demo ? ' <span class="chip amarillo">demo</span>' : ''}</td><td>${h(v.cliente?.nombre)}</td>${corta ? '' : `<td><span class="chip ${v.medioPago === CC ? 'rojo' : ''}">${h(v.medioPago)}</span></td><td class="r ${v.neto - v.costo >= 0 ? '' : 'neg'}">${money0(v.neto - v.costo)}</td>`}<td class="r nowrap"><b>${money(v.total)}</b></td><td class="r"><button class="btn sm" data-a="verComprobante" data-id="${v.id}">🖨</button></td></tr>`).join('')}
+  ${lista.map((v) => `<tr><td class="nowrap">${fechaCorta(v.fecha)}</td><td class="nowrap">${esFiscal(v.tipo) ? `${h(v.tipo.replace('Factura ', 'FC '))} ${nroCbte(v)}` : `<span class="chip">sin factura</span> N° ${v.numero}`}${v.demo ? ' <span class="chip amarillo">demo</span>' : ''}</td><td>${h(v.cliente?.nombre)}</td>${corta ? '' : `<td><span class="chip ${v.medioPago === CC ? 'rojo' : ''}">${h(v.medioPago)}</span></td><td class="r ${v.neto - v.costo >= 0 ? '' : 'neg'}">${money0(v.neto - v.costo)}</td>`}<td class="r nowrap"><b>${money(v.total)}</b></td><td class="r nowrap">${S.email.activo ? `<button class="btn sm" data-a="enviarMail" data-id="${v.id}" title="${v.email?.enviado ? `Enviada a ${h(v.email.para)}` : v.email?.error ? h(`Error: ${v.email.error}`) : 'Enviar por mail'}">${v.email?.enviado ? '✉✓' : v.email?.error ? '✉!' : '✉'}</button> ` : ''}<button class="btn sm" data-a="verComprobante" data-id="${v.id}" title="Imprimir A4">🖨</button> <button class="btn sm" data-a="verTicket" data-id="${v.id}" title="Ticket térmico">🧾</button></td></tr>`).join('')}
   </tbody></table></div>`;
 }
 function vVentas() {
   $('#topActions').innerHTML = `<button class="btn" data-a="exportar" data-tipo="ventas">⇩ Excel</button><button class="btn pri" data-ir="vender">＋ Nueva venta</button>`;
   const r = resultados();
-  return `<div class="filtros">${filtroPeriodo()}<input type="search" id="buscar" placeholder="Buscar cliente o número…"></div>
-  <div class="kpis"><div class="kpi azul"><span>Total facturado</span><b>${money0(r.total)}</b><small>${r.v.length} comprobantes</small></div>
+  return `<div class="filtros">${filtroPeriodo()}<input type="search" id="buscar" placeholder="Buscar cliente o número…"><select id="fFiscal"><option value="">Con y sin factura</option><option value="si">Solo con factura</option><option value="no">Solo sin factura</option></select></div>
+  <div class="kpis"><div class="kpi azul"><span>Total vendido</span><b>${money0(r.total)}</b><small>${r.v.length} ventas · ${money0(sum(r.v.filter((v) => !esFiscal(v.tipo)), 'total'))} sin factura</small></div>
   <div class="kpi"><span>Costo de lo vendido</span><b>${money0(r.costo)}</b><small>según costo de productos</small></div>
   <div class="kpi verde"><span>Ganancia bruta</span><b>${money0(r.bruta)}</b><small>${r.ingresos ? Math.round((r.bruta / r.ingresos) * 100) : 0}% de margen</small></div>
   <div class="kpi"><span>Ticket promedio</span><b>${money0(r.v.length ? r.total / r.v.length : 0)}</b><small>por venta</small></div></div>
   <div class="card" id="listaVentas">${tablaVentas(r.v)}</div>`;
 }
 
+// ================= Presupuestos =================
+function vPresupuestos() {
+  $('#topActions').innerHTML = `<button class="btn pri" data-a="nuevoPresu">＋ Nuevo presupuesto</button>`;
+  const lista = S.presupuestos.map((p) => ({ ...p, est: p.estado === 'vendido' ? 'vendido' : p.validoHasta < S.hoy ? 'vencido' : 'pendiente' }));
+  const pend = lista.filter((p) => p.est === 'pendiente');
+  const vend = lista.filter((p) => p.est === 'vendido');
+  return `<div class="filtros"><input type="search" id="buscar" placeholder="Buscar cliente o número…"><select id="fEstado">${opciones([['pendiente', 'Pendientes'], ['vendido', 'Vendidos'], ['vencido', 'Vencidos']], '', 'Todos')}</select></div>
+  <div class="kpis"><div class="kpi azul"><span>Pendientes</span><b>${pend.length}</b><small>${money0(sum(pend, 'total'))}</small></div>
+  <div class="kpi verde"><span>Convertidos en venta</span><b>${vend.length}</b><small>${lista.length ? Math.round((vend.length / lista.length) * 100) : 0}% de los presupuestos</small></div></div>
+  <div class="card" id="lista"></div>`;
+}
+function listaPresupuestos() {
+  const q = ($('#buscar')?.value || '').toLowerCase();
+  const est = $('#fEstado')?.value;
+  const lista = S.presupuestos.map((p) => ({ ...p, est: p.estado === 'vendido' ? 'vendido' : p.validoHasta < S.hoy ? 'vencido' : 'pendiente' }))
+    .filter((p) => (!est || p.est === est) && (!q || `${p.cliente?.nombre} ${p.numero}`.toLowerCase().includes(q)));
+  const chip = { pendiente: 'azul', vendido: 'verde', vencido: 'amarillo' };
+  $('#lista').innerHTML = lista.length ? `<div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>N°</th><th>Cliente</th><th>Válido hasta</th><th>Estado</th><th class="r">Total</th><th></th></tr></thead><tbody>
+  ${lista.map((p) => `<tr><td class="nowrap">${fechaCorta(p.fecha)}</td><td>${p.numero}</td><td>${h(p.cliente?.nombre)}</td><td class="nowrap">${fechaCorta(p.validoHasta)}</td><td><span class="chip ${chip[p.est]}">${p.est}</span></td><td class="r nowrap"><b>${money(p.total)}</b></td>
+  <td class="r nowrap">${p.est !== 'vendido' ? `<button class="btn sm pri" data-a="convertirPresu" data-id="${p.id}" title="Convertir en venta">✓ Vender</button> ` : ''}<button class="btn sm" data-a="verComprobante" data-col="presupuestos" data-id="${p.id}" title="Imprimir A4">🖨</button> <button class="btn sm" data-a="verTicket" data-col="presupuestos" data-id="${p.id}" title="Ticket">🧾</button>${S.email.activo ? ` <button class="btn sm" data-a="enviarMail" data-col="presupuestos" data-id="${p.id}" title="Enviar por mail">✉</button>` : ''} <button class="btn sm rojo" data-a="borrar" data-col="presupuestos" data-id="${p.id}">✕</button></td></tr>`).join('')}
+  </tbody></table></div>` : vacio('No hay presupuestos', 'Armalos desde “Nueva venta” → Guardar como presupuesto.');
+}
+
+// ================= Importar desde Excel =================
+function importarExcel(tipo) {
+  const prod = tipo === 'productos';
+  let archivo = null;
+  abrirModal(`Importar ${tipo} desde Excel`, `
+    <div class="pasos-import">
+      <p class="ayuda" style="margin-bottom:12px">Subí un Excel (.xlsx) o CSV. La primera fila tiene que tener los títulos (${prod ? 'Nombre, Precio, Costo, Stock, Código, Categoría…' : 'Nombre, CUIT o DNI, Teléfono, Email…'}). Si el ${prod ? 'producto' : 'cliente'} ya existe, se actualiza; si no, se crea.</p>
+      <div class="top-actions" style="margin-bottom:14px"><a class="btn sm" href="/api/planilla/${tipo}.xlsx">⇩ Planilla modelo</a>${(prod ? S.productos : S.clientes).length ? `<a class="btn sm" href="/api/planilla/${tipo}.xlsx?datos=1">⇩ Mis ${tipo} para editar</a>` : ''}</div>
+      <label class="btn pri" style="width:100%;justify-content:center;padding:14px">⇧ Elegir archivo<input type="file" id="archivoImport" accept=".xlsx,.csv,.txt" hidden></label>
+      <div id="nombreImport" class="ayuda" style="margin-top:6px;text-align:center"></div>
+      ${prod ? `<div class="form" style="margin-top:14px">
+        <label class="check full"><input type="checkbox" id="impProveedor"> Es la lista de precios de un proveedor (el precio de la lista es mi <b>costo</b>)</label>
+        <label class="f" id="impMargenBox">Margen de ganancia %<input id="impMargen" type="number" step="any" placeholder="Ej: 40"><span class="ayuda">Calcula el precio de venta si la planilla no lo trae</span></label>
+        <label class="check full"><input type="checkbox" id="impSoloAct"> Solo actualizar los productos que ya tengo (no crear nuevos)</label>
+      </div>` : ''}
+      <div id="previaImport" style="margin-top:14px"></div>
+    </div>`, true);
+  const opciones = () => (prod ? { precioEsCosto: $('#impProveedor').checked, margen: $('#impMargen').value, soloActualizar: $('#impSoloAct').checked } : {});
+  const previa = async () => {
+    if (!archivo) return;
+    const box = $('#previaImport');
+    box.innerHTML = '<p class="ayuda">Leyendo el archivo…</p>';
+    try {
+      const r = await api(`/api/importar/${tipo}`, { method: 'POST', body: { ...archivo, opciones: opciones() } });
+      const campos = prod ? [['codigo', 'Código'], ['nombre', 'Nombre'], ['categoria', 'Categoría'], ['costo', 'Costo'], ['precio', 'Precio'], ['stock', 'Stock']] : [['nombre', 'Nombre'], ['cuit', 'CUIT/DNI'], ['condicionIva', 'Condición'], ['telefono', 'Teléfono'], ['email', 'Email']];
+      const val = (k, v) => (v === undefined || v === '' ? '' : ['costo', 'precio'].includes(k) ? money(v) : h(v));
+      const cambio = (a) => Object.entries(a.cambios).map(([k, v]) => `${k}: ${['costo', 'precio'].includes(k) ? `${money(a.antes[k] || 0)} → <b>${money(v)}</b>` : `${h(a.antes[k] ?? '—')} → <b>${h(v)}</b>`}`).join(' · ');
+      box.innerHTML = `
+        <div class="ayuda" style="margin-bottom:8px">Columnas reconocidas: ${Object.entries(r.columnas).map(([k, t]) => `<span class="chip">${h(t)} → ${k}</span>`).join(' ')}</div>
+        <div class="kpis" style="margin:8px 0"><div class="kpi verde"><span>Nuevos</span><b>${r.crear}</b></div><div class="kpi azul"><span>Se actualizan</span><b>${r.actualizar}</b></div><div class="kpi ${r.errores.length ? 'rojo' : ''}"><span>Con problemas</span><b>${r.errores.length}</b></div></div>
+        ${r.crear ? `<h4 style="margin:10px 0 4px">Nuevos (primeros ${r.muestraCrear.length})</h4><div class="tabla-wrap"><table><thead><tr>${campos.map(([, t]) => `<th>${t}</th>`).join('')}</tr></thead><tbody>${r.muestraCrear.map((x) => `<tr>${campos.map(([k]) => `<td>${val(k, x[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+        ${r.actualizar ? `<h4 style="margin:10px 0 4px">Cambios (primeros ${r.muestraActualizar.length})</h4><div class="tabla-wrap"><table><tbody>${r.muestraActualizar.map((a) => `<tr><td><b>${h(a.nombre)}</b></td><td><small>${cambio(a)}</small></td></tr>`).join('')}</tbody></table></div>` : ''}
+        ${r.errores.length ? `<h4 style="margin:10px 0 4px;color:var(--bad)">No se importan</h4><ul class="ayuda" style="margin-left:18px">${r.errores.slice(0, 10).map((e) => `<li>Fila ${e.fila}: ${h(e.error)}</li>`).join('')}${r.errores.length > 10 ? `<li>…y ${r.errores.length - 10} más</li>` : ''}</ul>` : ''}
+        <div class="acciones" style="margin-top:14px"><button class="btn" data-a="cerrar">Cancelar</button><button class="btn pri" id="confirmarImport" ${r.crear + r.actualizar ? '' : 'disabled'}>✓ Importar ${r.crear + r.actualizar} ${tipo}</button></div>`;
+      $('#confirmarImport').onclick = async () => {
+        $('#confirmarImport').disabled = true;
+        try {
+          const f = await api(`/api/importar/${tipo}`, { method: 'POST', body: { ...archivo, opciones: opciones(), aplicar: true } });
+          cerrarModal();
+          toast(`Listo: ${f.creados} nuevos y ${f.actualizados} actualizados`);
+          await recargar();
+        } catch (e) { toast(e.message, true); $('#confirmarImport').disabled = false; }
+      };
+    } catch (e) { box.innerHTML = `<div class="alerta rojo"><span>${h(e.message)}</span></div>`; }
+  };
+  $('#archivoImport').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > 15 * 1024 * 1024) return toast('El archivo es muy grande (máximo 15 MB)', true);
+    const b64 = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.readAsDataURL(f); });
+    archivo = { archivo: b64, nombre: f.name };
+    $('#nombreImport').textContent = f.name;
+    previa();
+  };
+  if (prod) ['#impProveedor', '#impSoloAct', '#impMargen'].forEach((s) => { $(s).onchange = previa; });
+}
+
+function aumentoPrecios() {
+  const cats = [...new Set(S.productos.filter((p) => p.activo !== false).map((p) => p.categoria).filter(Boolean))];
+  formulario('Aumentar o bajar precios', [
+    { n: 'porcentaje', l: 'Porcentaje %', t: 'number', req: true, ayuda: '10 sube 10%. -5 baja 5%.' },
+    { n: 'campo', l: 'Qué cambia', t: 'select', op: [['precio', 'Precio de venta'], ['costo', 'Costo'], ['ambos', 'Costo y precio']] },
+    ...(cats.length ? [{ n: 'categoria', l: 'Categoría', t: 'select', op: [['', 'Todas'], ...cats] }] : []),
+    { n: 'redondeo', l: 'Redondear precio a', t: 'select', op: [['0', 'Sin redondeo'], ['1', '$ 1'], ['10', '$ 10'], ['50', '$ 50'], ['100', '$ 100']] },
+  ], { campo: 'precio', redondeo: '10' }, async (d) => {
+    const n = S.productos.filter((p) => p.activo !== false && (!d.categoria || p.categoria === d.categoria)).length;
+    if (!confirm(`Se va a cambiar un ${d.porcentaje}% el ${d.campo === 'ambos' ? 'costo y precio' : d.campo} de ${n} producto(s). ¿Seguir?`)) throw new Error('Cancelado');
+    const r = await api('/api/productos/aumento', { method: 'POST', body: d });
+    setTimeout(() => toast(`${r.actualizados} productos actualizados`), 300);
+  });
+}
+
+// ================= Pedidos de la tienda online =================
+let pedidosNuevos = null; // lo actualiza el aviso periódico
+const cantPedidosNuevos = () => pedidosNuevos ?? (S.pedidos || []).filter((p) => p.estado === 'nuevo').length;
+const ESTADOS_PEDIDO = { nuevo: ['Nuevo', 'azul'], confirmado: ['Confirmado', 'amarillo'], entregado: ['Entregado', 'verde'], vendido: ['Vendido', 'verde'], cancelado: ['Cancelado', 'rojo'] };
+const urlTienda = () => `${location.origin}${S.tienda.activa ? '/' : '/tienda'}`;
+
+function vPedidos() {
+  $('#topActions').innerHTML = `<a class="btn" href="/tienda" target="_blank">🌐 Ver mi tienda</a>`;
+  const t = S.tienda;
+  const pend = S.pedidos.filter((p) => ['nuevo', 'confirmado'].includes(p.estado));
+  return `${t.activa ? '' : `<div class="alerta amarillo"><span>La tienda online está <b>apagada</b>. Activala y elegí qué productos publicar.</span>${esAdmin() ? '<button class="btn sm" data-ir="config">Configurar tienda</button>' : ''}</div>`}
+  <div class="filtros"><input type="search" id="buscar" placeholder="Buscar cliente o número…"><select id="fEstado">${opciones(Object.entries(ESTADOS_PEDIDO).map(([k, v]) => [k, v[0]]), '', 'Todos')}</select></div>
+  <div class="kpis"><div class="kpi azul"><span>Por atender</span><b>${pend.length}</b><small>${money0(sum(pend, 'total'))}</small></div>
+  <div class="kpi verde"><span>Vendidos</span><b>${S.pedidos.filter((p) => p.estado === 'vendido').length}</b><small>convertidos en venta</small></div>
+  <div class="kpi"><span>Productos publicados</span><b>${S.productos.filter((p) => p.activo !== false && p.publicar).length}</b><small>de ${S.productos.filter((p) => p.activo !== false).length}</small></div></div>
+  <div class="card" id="lista"></div>`;
+}
+function listaPedidos() {
+  const q = ($('#buscar')?.value || '').toLowerCase();
+  const est = $('#fEstado')?.value;
+  const lista = S.pedidos.filter((p) => (!est || p.estado === est) && (!q || `${p.numero} ${p.cliente.nombre} ${p.cliente.telefono}`.toLowerCase().includes(q)));
+  $('#lista').innerHTML = lista.length ? `<div class="tabla-wrap"><table><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Entrega</th><th>Pago</th><th>Estado</th><th class="r">Total</th><th></th></tr></thead><tbody>
+  ${lista.map((p) => `<tr class="${p.estado === 'nuevo' ? 'fila-nueva' : ''}"><td><b>${p.numero}</b></td><td class="nowrap">${fechaCorta(p.fecha)} <small class="muted">${h(p.hora || '')}</small></td><td>${h(p.cliente.nombre)}<br><small class="muted">${h(p.cliente.telefono)}</small></td>
+  <td><small>${p.entrega === 'envio' ? `🚚 ${h(p.direccion)}` : '🏪 Retira'}</small></td><td><small>${h(p.pago)}</small></td><td><span class="chip ${ESTADOS_PEDIDO[p.estado]?.[1] || ''}">${ESTADOS_PEDIDO[p.estado]?.[0] || p.estado}</span></td>
+  <td class="r nowrap"><b>${money(p.total)}</b></td><td class="r nowrap"><button class="btn sm" data-a="verPedido" data-id="${p.id}">Ver</button>${!['vendido', 'cancelado'].includes(p.estado) ? ` <button class="btn sm pri" data-a="convertirPedido" data-id="${p.id}">✓ Vender</button>` : ''}</td></tr>`).join('')}
+  </tbody></table></div>` : vacio(S.pedidos.length ? 'No hay pedidos con ese filtro' : 'Todavía no hay pedidos', S.tienda.activa ? `Compartí tu tienda: ${urlTienda()}` : 'Activá la tienda en Configuración.');
+}
+function linkWhatsApp(tel, texto) {
+  let n = String(tel || '').replace(/\D/g, '');
+  if (!n) return '';
+  if (!n.startsWith('54')) n = `549${n.replace(/^0/, '').replace(/^(\d{2,4})15/, '$1')}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`;
+}
+function pedidoComoVenta(p) {
+  const items = p.items.map((i) => ({ productoId: i.productoId, nombre: i.nombre, cantidad: i.cantidad, precio: i.precio }));
+  if (p.envio) items.push({ productoId: null, nombre: 'Envío', cantidad: 1, precio: p.envio });
+  return { origen: 'pedido', id: p.id, numero: p.numero, clienteId: null, cliente: { nombre: p.cliente.nombre, email: p.cliente.email }, items, medioPago: S.mediosPago.includes(p.pago) ? p.pago : 'Efectivo', tipoFactura: '' };
+}
+
+// ================= Fotos de productos =================
+// Achica la imagen en el navegador (máx. 900 px, JPG) antes de subirla.
+function achicarImagen(file, maxLado = 900) {
+  return new Promise((ok, mal) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxLado / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => mal(new Error('No se pudo leer la imagen'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function subirFoto(id, file) {
+  const imagen = await achicarImagen(file);
+  return api(`/api/productos/${id}/foto`, { method: 'POST', body: { imagen } });
+}
+const fotoProductoHTML = (p) => `<div class="full foto-prod"><span class="lbl">Foto para la tienda</span>
+  <div class="foto-fila"><div id="fotoActual" class="foto-mini">${p?.foto ? `<img src="/fotos/${h(p.foto)}" alt="">` : '<small class="muted">Sin foto</small>'}</div>
+  <label class="btn sm">📷 ${p?.foto ? 'Cambiar' : 'Elegir'} foto<input type="file" id="fotoProd" accept="image/*" hidden></label>${p?.foto ? `<button type="button" class="btn sm rojo" data-a="quitarFoto" data-id="${p.id}">Quitar</button>` : ''}</div></div>`;
+function bindFotoProducto() {
+  $('#fotoProd').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    $('#fotoActual').innerHTML = `<img src="${await achicarImagen(f, 200)}" alt="">`;
+  };
+}
+const guardarProducto = (id) => async (d) => {
+  const r = await api(id ? `/api/productos/${id}` : '/api/productos', { method: id ? 'PUT' : 'POST', body: d });
+  const f = $('#fotoProd')?.files[0];
+  if (f) await subirFoto(r.item.id, f);
+  return r;
+};
+
 // ================= Clientes =================
 function vClientes() {
-  $('#topActions').innerHTML = `<button class="btn pri" data-a="nuevoCliente">＋ Nuevo cliente</button>`;
+  $('#topActions').innerHTML = `${esAdmin() ? '<button class="btn" data-a="importar" data-tipo="clientes">⇧ Importar Excel</button><a class="btn" href="/api/planilla/clientes.xlsx?datos=1">⇩ Excel</a>' : ''}<button class="btn pri" data-a="nuevoCliente">＋ Nuevo cliente</button>`;
   const deudores = S.clientes.map((c) => ({ c, d: deudaCliente(c.id) }));
   const totalDeuda = sum(deudores, (x) => Math.max(0, x.d));
   return `<div class="filtros"><input type="search" id="buscar" placeholder="Buscar por nombre, CUIT o teléfono…"><label class="check"><input type="checkbox" id="soloDeudores"> Solo los que deben</label></div>
@@ -357,7 +555,7 @@ const camposCliente = () => [
 
 // ================= Productos =================
 function vProductos() {
-  $('#topActions').innerHTML = `<button class="btn" data-a="exportar" data-tipo="productos">⇩ Excel</button><button class="btn" data-a="ajusteStock">± Ajustar stock</button><button class="btn pri" data-a="nuevoProducto">＋ Nuevo</button>`;
+  $('#topActions').innerHTML = `${esAdmin() ? '<button class="btn" data-a="importar" data-tipo="productos">⇧ Importar Excel</button><a class="btn" href="/api/planilla/productos.xlsx?datos=1">⇩ Excel</a><button class="btn" data-a="aumento">% Precios</button><button class="btn" data-a="publicarTodos" data-p="1" title="Publicar en la tienda online todos los productos con precio">🌐 Publicar todos</button>' : ''}<button class="btn" data-a="ajusteStock">± Ajustar stock</button><button class="btn pri" data-a="nuevoProducto">＋ Nuevo</button>`;
   const act = S.productos.filter((p) => p.activo !== false);
   const prods = act.filter((p) => p.tipo === 'producto');
   const cats = [...new Set(act.map((p) => p.categoria).filter(Boolean))];
@@ -376,9 +574,9 @@ function listaProductos() {
   const bajos = new Set(stockBajo().map((p) => p.id));
   const lista = S.productos.filter((p) => p.activo !== false && (!q || `${p.nombre} ${p.codigo}`.toLowerCase().includes(q)) && (!t || (t === 'bajo' ? bajos.has(p.id) : p.tipo === t)) && (!cat || p.categoria === cat));
   $('#lista').innerHTML = lista.length ? `<div class="tabla-wrap"><table><thead><tr><th>Nombre</th><th>Categoría</th><th class="r">Costo</th><th class="r">Precio</th><th class="r">Margen</th><th class="r">Stock</th><th></th></tr></thead><tbody>
-  ${lista.map((p) => { const mg = p.precio ? ((p.precio - p.costo) / p.precio) * 100 : 0; return `<tr><td><b>${h(p.nombre)}</b>${p.codigo ? ` <small class="muted">${h(p.codigo)}</small>` : ''}<br><small class="muted">${p.tipo === 'servicio' ? 'Servicio' : 'Producto'} · ${h(p.unidad)}</small></td><td>${h(p.categoria)}</td><td class="r">${money(p.costo)}</td><td class="r"><b>${money(p.precio)}</b></td><td class="r ${mg < 0 ? 'neg' : ''}">${p.costo ? `${Math.round(mg)}%` : '—'}</td>
+  ${lista.map((p) => { const mg = p.precio ? ((p.precio - p.costo) / p.precio) * 100 : 0; return `<tr><td><div class="prod-celda">${p.foto ? `<img class="mini-foto" src="/fotos/${h(p.foto)}" alt="" loading="lazy">` : ''}<div><b>${h(p.nombre)}</b>${p.codigo ? ` <small class="muted">${h(p.codigo)}</small>` : ''}<br><small class="muted">${p.tipo === 'servicio' ? 'Servicio' : 'Producto'} · ${h(p.unidad)}</small></div></div></td><td>${h(p.categoria)}</td><td class="r">${money(p.costo)}</td><td class="r"><b>${money(p.precio)}</b></td><td class="r ${mg < 0 ? 'neg' : ''}">${p.costo ? `${Math.round(mg)}%` : '—'}</td>
   <td class="r">${p.tipo === 'servicio' ? '<span class="muted">—</span>' : `<span class="chip ${bajos.has(p.id) ? 'rojo' : 'verde'}">${num(p.stock)} ${h(p.unidad)}</span>`}</td>
-  <td class="r nowrap">${p.tipo === 'producto' ? `<button class="btn sm" data-a="ajusteStock" data-id="${p.id}" title="Ajustar stock">±</button> ` : ''}<button class="btn sm" data-a="editarProducto" data-id="${p.id}">✎</button></td></tr>`; }).join('')}</tbody></table></div>`
+  <td class="r nowrap">${p.tipo === 'producto' ? `<button class="btn sm" data-a="ajusteStock" data-id="${p.id}" title="Ajustar stock">±</button> ` : ''}${esAdmin() ? `<button class="btn sm ${p.publicar ? 'pri' : ''}" data-a="togglePublicar" data-id="${p.id}" title="${p.publicar ? 'Está en la tienda (tocá para ocultar)' : 'No está en la tienda (tocá para publicar)'}">🌐</button> ` : ''}<button class="btn sm" data-a="editarProducto" data-id="${p.id}">✎</button></td></tr>`; }).join('')}</tbody></table></div>`
     : vacio(S.productos.length ? 'No hay resultados' : 'Cargá tus productos o servicios', 'Con costo y precio la app calcula tu ganancia y controla el stock.');
 }
 const camposProducto = () => [
@@ -392,6 +590,8 @@ const camposProducto = () => [
   { n: 'codigo', l: 'Código (opcional)' },
   { n: 'stock', l: 'Stock inicial', t: 'number', soloNuevo: true },
   { n: 'stockMin', l: 'Avisar cuando queden', t: 'number', ayuda: 'Stock mínimo' },
+  { n: 'publicar', l: 'Mostrar en la tienda online', t: 'select', op: [['si', 'Sí, publicar'], ['no', 'No']] },
+  { n: 'descripcionWeb', l: 'Descripción para la tienda (opcional)', t: 'textarea', full: true },
 ];
 
 // ================= Compras =================
@@ -464,7 +664,7 @@ const camposGasto = () => [
 
 // ================= Caja =================
 function vCaja() {
-  $('#topActions').innerHTML = `<button class="btn" data-a="movimiento" data-tipo="egreso">− Retiro / egreso</button><button class="btn pri" data-a="movimiento" data-tipo="ingreso">＋ Ingreso / aporte</button>`;
+  $('#topActions').innerHTML = `<button class="btn" data-a="transferir">⇄ Pasar entre cuentas</button><button class="btn" data-a="movimiento" data-tipo="egreso">− Retiro / egreso</button><button class="btn pri" data-a="movimiento" data-tipo="ingreso">＋ Ingreso / aporte</button>`;
   const saldos = saldosPorMedio();
   const mov = movimientosCaja().filter((m) => enP(m.fecha));
   const entra = sum(mov.filter((m) => m.monto > 0), 'monto');
@@ -524,7 +724,9 @@ function vReportes() {
 // ================= Configuración =================
 function vConfig() {
   const n = S.negocio;
-  return `<div class="grid g2">
+  return `${cardArca()}
+  ${cardTienda()}
+  <div class="grid g2">
   <div class="card"><h3>Datos del negocio</h3>
     <form id="fNegocio" class="form">
       <label class="f full">Nombre<input name="nombre" value="${h(n.nombre)}" required></label>
@@ -534,18 +736,13 @@ function vConfig() {
       <label class="f">Teléfono<input name="telefono" value="${h(n.telefono)}"></label>
       <label class="f">Email<input name="email" value="${h(n.email)}"></label>
       <label class="f full">Unidades de medida <span class="ayuda">separadas por coma</span><input name="unidades" value="${h(S.unidades.join(', '))}"></label>
-      <label class="f full">Medios de pago <span class="ayuda">separados por coma</span><input name="mediosPago" value="${h(S.mediosPago.join(', '))}"></label>
       <div class="full acciones"><button class="btn pri">Guardar</button></div>
     </form>
   </div>
   <div>
-    <div class="card" style="margin-bottom:16px"><h3>Facturación ARCA</h3>
-      <table><tbody><tr><td>Modo</td><td class="r"><b>${S.config.demo ? 'Demostración' : S.config.produccion ? 'Producción (facturas reales)' : 'Homologación (pruebas)'}</b></td></tr>
-      <tr><td>CUIT</td><td class="r">${h(S.config.cuit)}</td></tr><tr><td>Punto de venta</td><td class="r">${h(S.config.puntoVenta)}</td></tr></tbody></table>
-      <div id="arcaEstado" class="ayuda" style="margin:10px 0"></div>
-      <button class="btn sm" data-a="probarArca">Probar conexión</button>
-      <p class="ayuda" style="margin-top:10px">El CUIT, el certificado y el punto de venta se configuran en el archivo <code>.env</code> (o en las variables de Hostinger). Ver PASOS-MI-ARCA.md.</p>
-    </div>
+    ${cardMedios()}
+    <div style="height:16px"></div>
+    ${cardEmail()}
     <div class="card"><h3>Respaldo</h3>
       <p class="ayuda" style="margin-bottom:12px">Descargá una copia de todos tus datos seguido. Si cambiás de compu o de hosting, la restaurás acá.</p>
       <div class="top-actions"><a class="btn" href="/api/backup">⇩ Descargar respaldo</a><label class="btn">⇧ Restaurar<input type="file" id="archivoRespaldo" accept=".json" hidden></label></div>
@@ -558,6 +755,104 @@ function vConfig() {
       <table><tbody>${S.usuarios.map((u) => `<tr><td><b>${h(u.nombre)}</b><br><small class="muted">${h(u.usuario)}</small></td><td><span class="chip ${u.rol === 'admin' ? 'azul' : ''}">${u.rol === 'admin' ? 'Administrador' : 'Empleado'}</span></td><td class="r">${u.id !== S.yo.id ? `<button class="btn sm rojo" data-a="borrarUsuario" data-id="${u.id}">✕</button>` : '<small class="muted">vos</small>'}</td></tr>`).join('')}</tbody></table>
       <p class="ayuda" style="margin-top:10px">Los empleados pueden vender, cargar gastos y compras, pero no ven reportes ni configuración.</p></div>
   </div>`;
+}
+
+function cardMedios() {
+  const sugeridos = ['Transferencia', 'Mercado Pago', 'Ualá', 'Naranja X', 'Brubank', 'Cuenta DNI', 'MODO', 'Personal Pay', 'Lemon', 'Prex', 'Tarjeta de débito', 'Tarjeta de crédito', 'Cheque', 'Dólares'].filter((m) => !S.mediosPago.includes(m));
+  return `<div class="card"><h3>Cajas, bancos y billeteras</h3>
+    <p class="ayuda" style="margin-bottom:10px">Cada uno tiene su saldo en <b>Caja y bancos</b>. Agregá tus billeteras virtuales y cuentas.</p>
+    <div class="chips-medios">${S.mediosPago.map((m) => `<span class="chip ${m === CC ? 'rojo' : 'azul'}">${h(m)}${['Efectivo', CC].includes(m) ? '' : ` <button class="link" data-a="quitarMedio" data-m="${h(m)}" title="Quitar">✕</button>`}</span>`).join('')}</div>
+    <div class="top-actions" style="margin-top:12px"><input id="nuevoMedio" placeholder="Ej: Banco Nación, Ualá…" style="flex:1;min-width:160px"><button class="btn sm pri" data-a="agregarMedio">＋ Agregar</button></div>
+    ${sugeridos.length ? `<div class="ayuda" style="margin-top:10px">Rápido: ${sugeridos.map((m) => `<button class="btn sm" data-a="agregarMedio" data-m="${h(m)}">＋ ${h(m)}</button>`).join(' ')}</div>` : ''}
+  </div>`;
+}
+
+function cardTienda() {
+  const t = S.tienda;
+  const medios = [...new Set([...mediosSinCC(), ...t.pagos])];
+  const publicados = S.productos.filter((p) => p.activo !== false && p.publicar).length;
+  return `<div class="card" style="margin-bottom:16px"><h3>Tienda online <span class="chip ${t.activa ? 'verde' : ''}">${t.activa ? 'Abierta' : 'Apagada'}</span></h3>
+    <p class="ayuda" style="margin-bottom:12px">Tu catálogo con carrito en <b>${h(location.origin)}/</b>. Los pedidos llegan a <b>Pedidos web</b> y con un clic los convertís en venta (con o sin factura). Cuando la activás, este sistema pasa a <b>${h(location.origin)}/admin</b>.
+    Productos publicados: <b>${publicados}</b> — elegilos en <a href="#productos" data-ir="productos">Productos</a> (🌐).</p>
+    <form id="fTienda" class="form">
+      <label class="check full"><input type="checkbox" name="activa" ${t.activa ? 'checked' : ''}> <b>Tienda abierta</b> (recibe pedidos)</label>
+      <label class="f">Nombre en la tienda<input name="titulo" value="${h(t.titulo)}" placeholder="${h(S.negocio.nombre)}"></label>
+      <label class="f">WhatsApp<input name="whatsapp" value="${h(t.whatsapp)}" placeholder="Ej: 5493482123456" inputmode="tel"><span class="ayuda">Con código de país, sin espacios</span></label>
+      <label class="f full">Descripción<input name="descripcion" value="${h(t.descripcion)}" placeholder="Ej: Librería y fotocopias. Envíos en el día."></label>
+      <label class="f">Horarios<input name="horarios" value="${h(t.horarios)}" placeholder="Lun a Sáb 8 a 20 hs"></label>
+      <label class="f">Color<input name="color" type="color" value="${h(t.color)}"></label>
+      <div class="full grupo-form"><b>Entrega</b>
+        <label class="check"><input type="checkbox" name="retiro" ${t.retiro ? 'checked' : ''}> Retiro en el local</label>
+        <label class="check"><input type="checkbox" name="envio" ${t.envio ? 'checked' : ''}> Envío a domicilio</label></div>
+      <label class="f">Costo de envío ($)<input name="costoEnvio" type="number" step="any" value="${h(t.costoEnvio)}"></label>
+      <label class="f">Envío gratis desde ($)<input name="envioGratisDesde" type="number" step="any" value="${h(t.envioGratisDesde)}"><span class="ayuda">0 = nunca gratis</span></label>
+      <label class="f full">Zona de envío<input name="zonaEnvio" value="${h(t.zonaEnvio)}" placeholder="Ej: solo dentro de la ciudad"></label>
+      <div class="full grupo-form"><b>Formas de pago que aceptás</b>${medios.map((m) => `<label class="check"><input type="checkbox" name="pagos" value="${h(m)}" ${t.pagos.includes(m) ? 'checked' : ''}> ${h(m)}</label>`).join('')}</div>
+      <label class="f full">Datos para transferencia<textarea name="datosTransferencia" rows="2" placeholder="Alias: MI.NEGOCIO.MP · CBU … · Titular …">${h(t.datosTransferencia)}</textarea><span class="ayuda">Se muestran al cliente si elige transferencia</span></label>
+      <div class="full grupo-form"><b>Stock</b>
+        <label class="check"><input type="checkbox" name="controlarStock" ${t.controlarStock ? 'checked' : ''}> No dejar pedir más de lo que hay en stock</label>
+        <label class="check"><input type="checkbox" name="mostrarSinStock" ${t.mostrarSinStock ? 'checked' : ''}> Mostrar los productos sin stock (como "Agotado")</label>
+        <label class="check"><input type="checkbox" name="mostrarStock" ${t.mostrarStock ? 'checked' : ''}> Mostrar cuántas unidades quedan</label></div>
+      <div class="full acciones"><a class="btn" href="/tienda" target="_blank">🌐 Ver tienda</a><button class="btn pri">Guardar</button></div>
+    </form></div>`;
+}
+
+function cardArca() {
+  const c = S.config;
+  const a = S.arca;
+  const estado = c.demo
+    ? '<span class="chip amarillo">Modo demostración</span>'
+    : `<span class="chip verde">✓ Conectado · ${c.produccion ? 'Producción' : 'Pruebas (homologación)'}</span>`;
+  const resumen = `<table><tbody><tr><td>CUIT</td><td class="r"><b>${h(c.cuit)}</b></td></tr><tr><td>Punto de venta</td><td class="r"><b>${h(c.puntoVenta)}</b></td></tr>${a.vence ? `<tr><td>Certificado vence</td><td class="r">${fechaCorta(a.vence)}</td></tr>` : ''}</tbody></table>
+    <div id="arcaEstado" class="ayuda" style="margin:10px 0"></div>`;
+  if (c.porEnv || c.envDemo) {
+    return `<div class="card" style="margin-bottom:16px"><h3>Facturación ARCA ${estado}</h3>${resumen}
+      <button class="btn sm" data-a="probarArca">Probar conexión</button>
+      <p class="ayuda" style="margin-top:10px">Esta instalación toma ARCA de las variables de entorno (<code>.env</code> o Hostinger). Para configurarlo desde acá, quitá <code>DEMO</code>, <code>CERT</code> y <code>KEY</code> de esas variables.</p></div>`;
+  }
+  const pvTipo = S.negocio.condicion === 'ri' ? 'RECE para aplicativo y web services' : 'Factura Electrónica - Monotributo - Web Services';
+  const paso = (nro, titulo, cuerpo, hecho) => `<div class="paso-arca ${hecho ? 'hecho' : ''}"><div class="num">${hecho ? '✓' : nro}</div><div style="flex:1;min-width:0"><b>${titulo}</b>${cuerpo}</div></div>`;
+  const alias = a.alias || (S.negocio.nombre || 'facturacion').normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 15) || 'facturacion';
+  return `<div class="card" style="margin-bottom:16px"><h3>Conectar con ARCA para facturar de verdad ${estado}</h3>
+    ${c.demo && c.tieneCert ? '<div class="alerta azul"><span>Ya tenés un certificado cargado. Podés volver a facturar en ARCA.</span><button class="btn sm pri" data-a="activarArca">Reactivar ARCA</button></div>' : ''}
+    ${!c.demo ? `${resumen}<div class="top-actions"><button class="btn sm" data-a="probarArca">Probar conexión</button><button class="btn sm" data-a="cambiarPV">Cambiar punto de venta</button><button class="btn sm" data-a="verPasosArca">Renovar certificado</button><button class="btn sm rojo" data-a="arcaDemo">Volver a modo demo</button></div>` : ''}
+    <div id="pasosArca" class="${c.demo ? '' : 'hidden'}" style="margin-top:${c.demo ? 0 : 16}px">
+    ${paso(1, 'Generá el pedido de certificado', `
+      <form id="fPedido" class="form" style="margin-top:10px">
+        <label class="f">Tu CUIT<input name="cuit" value="${h(a.cuit)}" placeholder="20123456789" required inputmode="numeric"></label>
+        <label class="f">Nombre del certificado (alias)<input name="alias" value="${h(alias)}" required><span class="ayuda">Sin espacios. El mismo que vas a poner en ARCA.</span></label>
+        <label class="f">Punto de venta<input name="puntoVenta" type="number" min="1" value="${h(a.puntoVenta || 1)}"><span class="ayuda">El que crees en el paso 2</span></label>
+        <div class="f" style="justify-content:flex-end"><button class="btn pri">Generar pedido</button></div>
+      </form>
+      <div id="csrBox" class="${a.pedidoGenerado ? '' : 'hidden'}" style="margin-top:10px"><a class="btn sm" href="/api/arca/pedido.csr">⇩ Descargar pedido (.csr)</a> <span class="ayuda">Generado el ${fechaCorta(a.pedidoGenerado)}</span></div>`, Boolean(a.pedidoGenerado))}
+    ${paso(2, 'Hacé esto en la web de ARCA (con tu clave fiscal)', `
+      <ol class="lista-arca">
+        <li><b>Administración de Certificados Digitales</b> → <i>Agregar alias</i> → escribí <code>${h(alias)}</code> → <i>Seleccionar archivo</i>: el pedido .csr → <i>Agregar alias</i>. Después tocá <i>Ver</i> y <b>descargá el certificado</b> (.crt).</li>
+        <li><b>Administrador de Relaciones de Clave Fiscal</b> → <i>Nueva relación</i> → <i>Buscar</i> → ARCA → WebServices → <b>Facturación Electrónica</b> → en Representante elegí el certificado <code>${h(alias)}</code> → <i>Confirmar</i>.</li>
+        <li><b>Administración de puntos de venta y domicilios</b> → <i>A/B/M de puntos de venta</i> → <i>Agregar</i>: número libre (ej. 2), sistema <b>${h(pvTipo)}</b>. Si ya tenés uno de web services, usá ese.</li>
+      </ol>
+      <p class="ayuda">Si no ves esos servicios, adherilos desde el Administrador de Relaciones (Adherir servicio).</p>`)}
+    ${paso(3, 'Subí el certificado que descargaste', `
+      <div class="top-actions" style="margin-top:10px"><label class="btn pri">⇧ Subir certificado (.crt)<input type="file" id="archivoCrt" accept=".crt,.pem,.cer,.txt" hidden></label></div>
+      <div id="crtResultado" class="ayuda" style="margin-top:8px"></div>`)}
+    </div></div>`;
+}
+
+function cardEmail() {
+  const e = S.email;
+  return `<div class="card" style="margin-bottom:16px"><h3>Enviar facturas por mail <span class="chip ${e.activo ? 'verde' : ''}">${e.activo ? 'Activado' : 'Opcional'}</span></h3>
+    <form id="fEmail" class="form">
+      <label class="check full"><input type="checkbox" name="activo" ${e.activo ? 'checked' : ''}> Activar envío por mail</label>
+      <label class="check full"><input type="checkbox" name="auto" ${e.auto ? 'checked' : ''}> Mandar la factura automáticamente al emitirla (si el cliente tiene email)</label>
+      <div class="full ayuda">Usá el correo de tu dominio de Hostinger (o Gmail con contraseña de aplicación). <button type="button" class="link" style="color:var(--pri)" data-a="presetMail" data-p="hostinger">Hostinger</button> · <button type="button" class="link" style="color:var(--pri)" data-a="presetMail" data-p="gmail">Gmail</button></div>
+      <label class="f">Servidor SMTP<input name="host" value="${h(e.host)}"></label>
+      <label class="f">Puerto<input name="port" type="number" value="${h(e.port)}"></label>
+      <label class="f">Usuario (tu email)<input name="usuario" value="${h(e.usuario)}" autocomplete="off"></label>
+      <label class="f">Contraseña del email<input name="clave" type="password" placeholder="${e.tieneClave ? '•••••• (guardada)' : ''}" autocomplete="new-password"></label>
+      <label class="f full">Asunto<input name="asunto" value="${h(e.asunto)}"></label>
+      <label class="f full">Mensaje<textarea name="mensaje" rows="2">${h(e.mensaje)}</textarea><span class="ayuda">Podés usar {cliente}, {tipo}, {numero}, {total} y {negocio}</span></label>
+      <div class="full acciones"><button type="button" class="btn" data-a="probarMail">Enviar mail de prueba</button><button class="btn pri">Guardar</button></div>
+    </form></div>`;
 }
 
 // ================= Formularios genéricos =================
@@ -627,8 +922,58 @@ function cuentaCorriente(titulo, movs, saldo, boton) {
 // ================= Acciones (botones con data-a) =================
 const A = {
   cerrar: cerrarModal,
+  importar: (el) => importarExcel(el.dataset.tipo),
+  aumento: () => aumentoPrecios(),
   otraVenta: () => { ultimaVenta = null; render(); },
-  verComprobante: (el) => window.open(`/api/ventas/${el.dataset.id}/comprobante`, '_blank'),
+  verPedido: (el) => {
+    const p = S.pedidos.find((x) => x.id === Number(el.dataset.id));
+    const wa = linkWhatsApp(p.cliente.telefono, `Hola ${p.cliente.nombre.split(' ')[0]}! Recibimos tu pedido N° ${p.numero} de ${S.negocio.nombre} por ${money(p.total)}. `);
+    const botonesEstado = ['vendido', 'cancelado'].includes(p.estado) ? '' : ['confirmado', 'entregado', 'cancelado'].filter((e) => e !== p.estado).map((e) => `<button class="btn ${e === 'cancelado' ? 'rojo' : ''}" data-a="estadoPedido" data-id="${p.id}" data-e="${e}">${ESTADOS_PEDIDO[e][0]}</button>`).join('');
+    abrirModal(`Pedido web N° ${p.numero}`, `
+      <p><span class="chip ${ESTADOS_PEDIDO[p.estado]?.[1] || ''}">${ESTADOS_PEDIDO[p.estado]?.[0]}</span> ${fechaCorta(p.fecha)} ${h(p.hora || '')}</p>
+      <div class="grid g2" style="margin:12px 0"><div><b>${h(p.cliente.nombre)}</b><br>📞 ${h(p.cliente.telefono)}${p.cliente.email ? `<br>✉ ${h(p.cliente.email)}` : ''}</div>
+      <div>${p.entrega === 'envio' ? `🚚 <b>Envío a:</b> ${h(p.direccion)}` : '🏪 <b>Retira en el local</b>'}<br>💳 ${h(p.pago)}${p.nota ? `<br>📝 ${h(p.nota)}` : ''}</div></div>
+      <div class="tabla-wrap"><table><thead><tr><th>Producto</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Subtotal</th></tr></thead><tbody>
+      ${p.items.map((i) => { const st = S.productos.find((x) => x.id === i.productoId); return `<tr><td>${h(i.nombre)}${st && st.tipo === 'producto' && st.stock < i.cantidad ? ' <span class="chip rojo">sin stock suficiente</span>' : ''}</td><td class="r">${i.cantidad}</td><td class="r">${money(i.precioFinal)}</td><td class="r">${money(i.subtotal)}</td></tr>`; }).join('')}
+      ${p.envio ? `<tr><td>Envío</td><td></td><td></td><td class="r">${money(p.envio)}</td></tr>` : ''}</tbody></table></div>
+      <div class="total-venta"><span>Total</span><b>${money(p.total)}</b></div>
+      <div class="acciones" style="flex-wrap:wrap">${wa ? `<a class="btn" href="${wa}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}${botonesEstado}${p.estado === 'vendido' ? '<span class="muted">Ya se convirtió en venta</span>' : !['cancelado'].includes(p.estado) ? `<button class="btn pri" data-a="convertirPedido" data-id="${p.id}">✓ Convertir en venta</button>` : ''}</div>`, true);
+  },
+  estadoPedido: async (el) => {
+    try { await api(`/api/pedidos/${el.dataset.id}`, { method: 'PUT', body: { estado: el.dataset.e } }); cerrarModal(); toast('Pedido actualizado'); await recargar(); } catch (e) { toast(e.message, true); }
+  },
+  convertirPedido: (el) => { cerrarModal(); desdePresupuesto = pedidoComoVenta(S.pedidos.find((p) => p.id === Number(el.dataset.id))); ultimaVenta = null; ir('vender'); },
+  publicarTodos: async (el) => {
+    const pub = el.dataset.p === '1';
+    const ids = S.productos.filter((p) => p.activo !== false && (!pub || p.precio > 0)).map((p) => p.id);
+    if (!confirm(pub ? `¿Publicar en la tienda los ${ids.length} productos que tienen precio?` : '¿Sacar todos los productos de la tienda?')) return;
+    try { const r = await api('/api/productos/publicar', { method: 'POST', body: { ids, publicar: pub } }); toast(`${r.actualizados} productos ${pub ? 'publicados' : 'ocultados'}`); await recargar(); } catch (e) { toast(e.message, true); }
+  },
+  togglePublicar: async (el) => {
+    const p = S.productos.find((x) => x.id === Number(el.dataset.id));
+    try { await api('/api/productos/publicar', { method: 'POST', body: { ids: [p.id], publicar: !p.publicar } }); p.publicar = !p.publicar; listaProductos(); } catch (e) { toast(e.message, true); }
+  },
+  quitarFoto: async (el) => {
+    try { await api(`/api/productos/${el.dataset.id}/foto`, { method: 'DELETE' }); const p = S.productos.find((x) => x.id === Number(el.dataset.id)); delete p.foto; $('#fotoActual').innerHTML = '<small class="muted">Sin foto</small>'; toast('Foto quitada'); } catch (e) { toast(e.message, true); }
+  },
+  verComprobante: (el) => window.open(`/api/${el.dataset.col || 'ventas'}/${el.dataset.id}/comprobante`, '_blank'),
+  verTicket: (el) => window.open(`/api/${el.dataset.col || 'ventas'}/${el.dataset.id}/comprobante?formato=ticket`, '_blank'),
+  nuevoPresu: () => { desdePresupuesto = null; ultimaVenta = null; ir('vender'); },
+  convertirPresu: (el) => { desdePresupuesto = S.presupuestos.find((p) => p.id === Number(el.dataset.id)); ultimaVenta = null; ir('vender'); },
+  cancelarPresu: () => { const o = desdePresupuesto?.origen; desdePresupuesto = null; ir(o === 'pedido' ? 'pedidos' : 'presupuestos'); },
+  transferir: () => formulario('Pasar plata entre cuentas', [{ n: 'desde', l: 'Sale de', t: 'select', op: mediosSinCC() }, { n: 'hacia', l: 'Entra a', t: 'select', op: mediosSinCC() }, { n: 'monto', l: 'Monto ($)', t: 'number', req: true }, { n: 'fecha', l: 'Fecha', t: 'date' }, { n: 'nota', l: 'Nota', full: true, ph: 'Ej: retiro de Mercado Pago al cajero' }], { desde: mediosSinCC().find((m) => m !== 'Efectivo') || 'Efectivo', hacia: 'Efectivo', fecha: S.hoy }, (d) => api('/api/transferencias', { method: 'POST', body: d })),
+  agregarMedio: async (el) => {
+    const nombre = (el.dataset.m || $('#nuevoMedio').value).trim();
+    if (!nombre) return;
+    if (S.mediosPago.some((m) => m.toLowerCase() === nombre.toLowerCase())) return toast('Ya está en la lista', true);
+    try { await api('/api/medios-pago', { method: 'PUT', body: { mediosPago: [...S.mediosPago, nombre] } }); toast(`${nombre} agregado`); await recargar(); } catch (e) { toast(e.message, true); }
+  },
+  quitarMedio: async (el) => {
+    const m = el.dataset.m;
+    const usado = movimientosCaja().some((x) => x.medio === m);
+    if (!confirm(usado ? `${m} tiene movimientos: se ocultará de la lista, pero el historial queda. ¿Quitar?` : `¿Quitar ${m}?`)) return;
+    try { await api('/api/medios-pago', { method: 'PUT', body: { mediosPago: S.mediosPago.filter((x) => x !== m) } }); await recargar(); } catch (e) { toast(e.message, true); }
+  },
   exportar: (el) => { location.href = `/api/exportar/${el.dataset.tipo}.csv?desde=${periodo.desde}&hasta=${periodo.hasta}`; },
   nuevoCliente: () => formulario('Nuevo cliente', camposCliente(), { condicionIva: 'Consumidor Final' }, guardarEn('clientes')),
   editarCliente: (el) => { const c = S.clientes.find((x) => x.id === Number(el.dataset.id)); formulario('Editar cliente', camposCliente(), c, guardarEn('clientes', c.id), { borrar: borrarDe('clientes', c.id) }); },
@@ -639,7 +984,7 @@ const A = {
   }),
   cuentaCliente: (el) => {
     const c = S.clientes.find((x) => x.id === Number(el.dataset.id));
-    const movs = [...S.ventas.filter((v) => v.clienteId === c.id && v.medioPago === CC).map((v) => ({ fecha: v.fecha, concepto: `${v.tipo} ${nroCbte(v)}`, monto: v.total })), ...S.cobros.filter((x) => x.clienteId === c.id).map((x) => ({ fecha: x.fecha, concepto: `Cobro (${x.medioPago})${x.nota ? ` · ${x.nota}` : ''}`, monto: -x.monto }))];
+    const movs = [...S.ventas.filter((v) => v.clienteId === c.id && v.medioPago === CC).map((v) => ({ fecha: v.fecha, concepto: `${cbteCorto(v)}`, monto: v.total })), ...S.cobros.filter((x) => x.clienteId === c.id).map((x) => ({ fecha: x.fecha, concepto: `Cobro (${x.medioPago})${x.nota ? ` · ${x.nota}` : ''}`, monto: -x.monto }))];
     cuentaCorriente(`Cuenta de ${c.nombre}`, movs, deudaCliente(c.id), `<button class="btn pri" data-a="cobro" data-id="${c.id}">＋ Registrar cobro</button>`);
   },
   cobro: (el) => { const c = S.clientes.find((x) => x.id === Number(el.dataset.id)); formulario(`Cobro de ${c.nombre}`, [{ n: 'monto', l: 'Monto cobrado ($)', t: 'number', req: true }, { n: 'medioPago', l: 'Cómo te pagó', t: 'select', op: mediosSinCC() }, { n: 'fecha', l: 'Fecha', t: 'date' }, { n: 'nota', l: 'Nota' }], { clienteId: c.id, monto: Math.max(0, r2(deudaCliente(c.id))), fecha: S.hoy }, (d) => api('/api/cobros', { method: 'POST', body: { ...d, clienteId: c.id } })); },
@@ -651,8 +996,8 @@ const A = {
     cuentaCorriente(`Cuenta con ${p.nombre}`, movs, deudaProveedor(p.id), `<button class="btn pri" data-a="pago" data-id="${p.id}">＋ Registrar pago</button>`);
   },
   pago: (el) => { const p = S.proveedores.find((x) => x.id === Number(el.dataset.id)); formulario(`Pago a ${p.nombre}`, [{ n: 'monto', l: 'Monto pagado ($)', t: 'number', req: true }, { n: 'medioPago', l: 'Cómo pagaste', t: 'select', op: mediosSinCC() }, { n: 'fecha', l: 'Fecha', t: 'date' }, { n: 'nota', l: 'Nota' }], { monto: Math.max(0, r2(deudaProveedor(p.id))), fecha: S.hoy }, (d) => api('/api/pagos', { method: 'POST', body: { ...d, proveedorId: p.id } })); },
-  nuevoProducto: () => formulario('Nuevo producto o servicio', camposProducto(), { tipo: S.negocio.rubro === 'servicios' || S.negocio.rubro === 'transporte' ? 'servicio' : 'producto', unidad: S.unidades[0], iva: 5, stock: 0, stockMin: 0 }, guardarEn('productos')),
-  editarProducto: (el) => { const p = S.productos.find((x) => x.id === Number(el.dataset.id)); formulario('Editar producto', camposProducto(), p, guardarEn('productos', p.id), { borrar: borrarDe('productos', p.id) }); },
+  nuevoProducto: () => { formulario('Nuevo producto o servicio', camposProducto(), { tipo: S.negocio.rubro === 'servicios' || S.negocio.rubro === 'transporte' ? 'servicio' : 'producto', unidad: S.unidades[0], iva: 5, stock: 0, stockMin: 0, publicar: S.tienda.activa ? 'si' : 'no' }, guardarProducto(), { extra: fotoProductoHTML() }); bindFotoProducto(); },
+  editarProducto: (el) => { const p = S.productos.find((x) => x.id === Number(el.dataset.id)); formulario('Editar producto', camposProducto(), { ...p, publicar: p.publicar ? 'si' : 'no' }, guardarProducto(p.id), { borrar: borrarDe('productos', p.id), extra: fotoProductoHTML(p) }); bindFotoProducto(); },
   ajusteStock: (el) => {
     const prods = S.productos.filter((p) => p.activo !== false && p.tipo === 'producto');
     if (!prods.length) return toast('Primero cargá productos', true);
@@ -680,6 +1025,40 @@ const A = {
   editarCategoria: (el) => { const c = S.categoriasGasto.find((x) => x.id === Number(el.dataset.id)); formulario('Editar categoría', [{ n: 'nombre', l: 'Nombre', req: true, full: true }, { n: 'tipo', l: 'Tipo', t: 'select', op: [['variable', 'Variable'], ['fijo', 'Fijo']] }], c, guardarEn('categoriasGasto', c.id)); },
   nuevoUsuario: () => formulario('Nuevo usuario', [{ n: 'nombre', l: 'Nombre', req: true }, { n: 'usuario', l: 'Usuario para entrar', req: true }, { n: 'clave', l: 'Contraseña', t: 'password', req: true, ayuda: 'Mínimo 6 caracteres' }, { n: 'rol', l: 'Permisos', t: 'select', op: [['empleado', 'Empleado'], ['admin', 'Administrador']] }], {}, (d) => api('/api/usuarios', { method: 'POST', body: d })),
   borrarUsuario: async (el) => { if (!confirm('¿Borrar este usuario?')) return; try { await api(`/api/usuarios/${el.dataset.id}`, { method: 'DELETE' }); toast('Usuario borrado'); await recargar(); } catch (e) { toast(e.message, true); } },
+enviarMail: async (el) => {
+    const col = el.dataset.col || 'ventas';
+    const v = S[col].find((x) => x.id === Number(el.dataset.id)) || ultimaVenta;
+    const sugerido = v?.email?.para || v?.cliente?.email || S.clientes.find((c) => c.id === v?.clienteId)?.email || '';
+    const para = prompt('¿A qué email mandamos la factura?', sugerido);
+    if (!para) return;
+    el.disabled = true;
+    try { await api(`/api/${col}/${v.id}/email`, { method: 'POST', body: { para } }); toast(`Enviado a ${para}`); } catch (e) { toast(e.message, true); }
+    if (ultimaVenta && ultimaVenta.id === v.id) { await recargar(); ultimaVenta = S.ventas.find((x) => x.id === v.id) || ultimaVenta; render(); } else await recargar();
+  },
+  presetMail: (el) => { const f = $('#fEmail'); const p = el.dataset.p === 'gmail' ? ['smtp.gmail.com', 465] : ['smtp.hostinger.com', 465]; f.host.value = p[0]; f.port.value = p[1]; },
+  probarMail: async () => {
+    const para = prompt('¿A qué email mandamos la prueba? (guardá los datos antes)', S.email.usuario || '');
+    if (!para) return;
+    toast('Enviando…');
+    try { await api('/api/email/probar', { method: 'POST', body: { para } }); toast(`Listo: revisá ${para}`); } catch (e) { toast(`No se pudo enviar: ${e.message}`, true); }
+  },
+  cambiarPV: async () => {
+    const pv = prompt('Número de punto de venta (el de "Web Services" en ARCA):', S.config.puntoVenta);
+    if (!pv) return;
+    try { const r = await api('/api/arca', { method: 'PUT', body: { puntoVenta: Number(pv) } }); toast(r.mensaje || 'Guardado'); } catch (e) { toast(e.message, true); }
+    await recargar();
+  },
+  verPasosArca: () => { $('#pasosArca').classList.toggle('hidden'); },
+  arcaDemo: async () => {
+    if (!confirm('Vas a volver al modo demostración: las facturas NO se enviarán a ARCA. El certificado queda guardado. ¿Seguir?')) return;
+    try { await api('/api/arca', { method: 'PUT', body: { activo: false } }); toast('Modo demostración activado'); } catch (e) { toast(e.message, true); }
+    await recargar();
+  },
+  activarArca: async (el) => {
+    el.disabled = true;
+    try { const r = await api('/api/arca', { method: 'PUT', body: {} }); toast(r.mensaje || 'Conectado'); } catch (e) { toast(e.message, true); }
+    await recargar();
+  },
   probarArca: async () => { const box = $('#arcaEstado'); box.textContent = 'Consultando a ARCA…'; try { const r = await api('/api/arca/estado'); box.innerHTML = `<span class="chip ${r.ok ? 'verde' : 'rojo'}">${r.ok ? '✓' : '✕'}</span> ${h(r.mensaje)}`; } catch (e) { box.innerHTML = `<span class="chip rojo">✕</span> ${h(e.message)}`; } },
 };
 
@@ -687,43 +1066,119 @@ const A = {
 const BIND = {
   vender: () => {
     if (ultimaVenta) return;
-    filaItem();
+    const p = desdePresupuesto;
+    if (p) {
+      p.items.forEach((it) => { const f = filaItem(); $('.iNom', f).value = it.nombre; $('.iCant', f).value = it.cantidad; $('.iPrecio', f).value = it.precio; f.dataset.pid = it.productoId || ''; });
+      $('#vNota').value = p.origen === 'pedido' ? `Pedido web N° ${p.numero} · ${p.cliente.nombre}` : `Presupuesto N° ${p.numero}`;
+    } else filaItem();
     $('#masItem').onclick = () => $('.iNom', filaItem()).focus();
-    $('#vTipo').onchange = totalVenta;
-    $('#emitir').onclick = async () => {
+    $('#vTipo').onchange = () => { totalVenta(); textoEmitir(); };
+    textoEmitir();
+    totalVenta();
+    const validar = () => {
       const items = itemsVenta();
       if (!items.length) return toast('Agregá al menos un producto o servicio', true);
       if (items.some((i) => !(i.cantidad > 0) || !(i.precio > 0))) return toast('Revisá cantidades y precios', true);
-      const sinStock = items.filter((i) => { const p = S.productos.find((x) => x.id === i.productoId); return p && p.tipo === 'producto' && p.stock < i.cantidad; });
-      if (sinStock.length && !confirm(`No hay stock suficiente de: ${sinStock.map((i) => i.nombre).join(', ')}. ¿Facturar igual?`)) return;
-      if (!S.config.demo && !confirm(`Vas a emitir una ${$('#vTipo').value} REAL en ARCA por ${$('#vTotal').textContent}.\n\n¿Confirmás?`)) return;
+      return items;
+    };
+    $('#emitir').onclick = async () => {
+      const items = validar();
+      if (!items) return;
+      const tipo = $('#vTipo').value;
+      const sinStock = items.filter((i) => { const x = S.productos.find((y) => y.id === i.productoId); return x && x.tipo === 'producto' && x.stock < i.cantidad; });
+      if (sinStock.length && !confirm(`No hay stock suficiente de: ${sinStock.map((i) => i.nombre).join(', ')}. ¿Vender igual?`)) return;
+      if (esFiscal(tipo) && !S.config.demo && !confirm(`Vas a emitir una ${tipo} REAL en ARCA por ${$('#vTotal').textContent}.\n\n¿Confirmás?`)) return;
       const btn = $('#emitir');
       btn.disabled = true;
-      btn.textContent = 'Emitiendo en ARCA…';
+      btn.textContent = esFiscal(tipo) ? 'Emitiendo en ARCA…' : 'Registrando…';
       try {
-        const { venta } = await api('/api/ventas', { method: 'POST', body: { clienteId: $('#vCliente').value || null, tipo: $('#vTipo').value, medioPago: $('#vMedio').value, nota: $('#vNota').value, items } });
+        const { venta } = await api('/api/ventas', { method: 'POST', body: { clienteId: $('#vCliente').value || null, tipo, medioPago: $('#vMedio').value, nota: $('#vNota').value, items, email: $('#vEmail')?.value || '', presupuestoId: p && p.origen !== 'pedido' ? p.id : null, pedidoId: p?.origen === 'pedido' ? p.id : null } });
         ultimaVenta = venta;
+        desdePresupuesto = null;
         await recargar();
-      } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = '⚡ Emitir factura'; }
+      } catch (e) { toast(e.message, true); btn.disabled = false; textoEmitir(); }
+    };
+    if ($('#guardarPresu')) $('#guardarPresu').onclick = () => {
+      const items = validar();
+      if (!items) return;
+      const clienteId = $('#vCliente').value || null;
+      formulario('Guardar presupuesto', [
+        ...(clienteId ? [] : [{ n: 'clienteNombre', l: 'Nombre del cliente', ph: 'Para quién es', full: true }]),
+        { n: 'validez', l: 'Válido por (días)', t: 'number' },
+        ...(S.email.activo ? [{ n: 'email', l: 'Email para enviarlo (opcional)', t: 'email', full: true }] : []),
+      ], { validez: 15, email: $('#vEmail')?.value || S.clientes.find((c) => String(c.id) === clienteId)?.email || '' }, async (d) => {
+        const { presupuesto } = await api('/api/presupuestos', { method: 'POST', body: { ...d, enviar: Boolean(d.email), clienteId, tipo: $('#vTipo').value, medioPago: $('#vMedio').value, nota: $('#vNota').value, items } });
+        toast(`Presupuesto N° ${presupuesto.numero} guardado${presupuesto.email?.enviado ? ' y enviado' : ''}`);
+        if (presupuesto.email?.error) toast(`No se pudo enviar: ${presupuesto.email.error}`, true);
+        setTimeout(() => ir('presupuestos'), 50);
+      });
     };
   },
   ventas: () => {
-    $('#buscar').oninput = () => {
+    const filtrar = () => {
       const q = $('#buscar').value.toLowerCase();
-      $('#listaVentas').innerHTML = tablaVentas(resultados().v.filter((v) => !q || `${v.cliente?.nombre} ${nroCbte(v)} ${v.cae}`.toLowerCase().includes(q)));
+      const fis = $('#fFiscal').value;
+      $('#listaVentas').innerHTML = tablaVentas(resultados().v.filter((v) => (!q || `${v.cliente?.nombre} ${nroCbte(v)} ${v.cae}`.toLowerCase().includes(q)) && (!fis || (fis === 'si') === esFiscal(v.tipo))));
     };
+    $('#buscar').oninput = filtrar;
+    $('#fFiscal').onchange = filtrar;
   },
+  pedidos: () => { listaPedidos(); $('#buscar').oninput = listaPedidos; $('#fEstado').onchange = listaPedidos; },
+  presupuestos: () => { listaPresupuestos(); $('#buscar').oninput = listaPresupuestos; $('#fEstado').onchange = listaPresupuestos; },
   clientes: () => { listaClientes(); $('#buscar').oninput = listaClientes; $('#soloDeudores').onchange = listaClientes; },
   productos: () => { listaProductos(); $('#buscar').oninput = listaProductos; $('#fTipo').onchange = listaProductos; if ($('#fCat')) $('#fCat').onchange = listaProductos; },
   gastos: () => { listaGastos(); $('#buscar').oninput = listaGastos; $('#fCat').onchange = listaGastos; },
   caja: () => { listaCaja(); $('#fMedio').onchange = listaCaja; },
   config: () => {
+    $('#fTienda').onsubmit = async (e) => {
+      e.preventDefault();
+      const fo = e.target;
+      const d = Object.fromEntries(new FormData(fo));
+      for (const k of ['activa', 'retiro', 'envio', 'controlarStock', 'mostrarSinStock', 'mostrarStock']) d[k] = fo[k].checked;
+      d.pagos = [...fo.querySelectorAll('input[name=pagos]:checked')].map((i) => i.value);
+      const antes = S.tienda.activa;
+      try {
+        await api('/api/tienda', { method: 'PUT', body: d });
+        toast(d.activa ? 'Tienda guardada y abierta' : 'Tienda guardada');
+        if (d.activa && !antes && !location.pathname.startsWith('/admin')) { alert('¡Tu tienda está abierta en ' + location.origin + '/ !\n\nDesde ahora este sistema se abre en ' + location.origin + '/admin (guardalo en favoritos).'); location.href = '/admin#config'; return; }
+        await recargar();
+      } catch (er) { toast(er.message, true); }
+    };
     $('#fNegocio').onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
       d.unidades = d.unidades.split(',').map((x) => x.trim()).filter(Boolean);
-      d.mediosPago = d.mediosPago.split(',').map((x) => x.trim()).filter(Boolean);
       try { await api('/api/negocio', { method: 'PUT', body: d }); toast('Datos guardados'); await recargar(); } catch (er) { toast(er.message, true); }
+    };
+if ($('#fPedido')) $('#fPedido').onsubmit = async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Generando…';
+      try {
+        await api('/api/arca/pedido', { method: 'POST', body: d });
+        toast('Pedido generado: descargalo y subilo a ARCA');
+        location.href = '/api/arca/pedido.csr';
+        await recargar();
+      } catch (er) { toast(er.message, true); btn.disabled = false; btn.textContent = 'Generar pedido'; }
+    };
+    if ($('#archivoCrt')) $('#archivoCrt').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const box = $('#crtResultado');
+      box.innerHTML = 'Verificando el certificado y conectando con ARCA…';
+      try {
+        const r = await api('/api/arca/certificado', { method: 'POST', body: { cert: await f.text() } });
+        toast('¡Listo! Ya facturás en ARCA');
+        alert(`✓ Conectado con ARCA\n\n${r.mensaje || ''}`);
+        await recargar();
+      } catch (er) { box.innerHTML = `<span class="chip rojo">✕</span> ${h(er.message)}`; e.target.value = ''; }
+    };
+    $('#fEmail').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const d = Object.fromEntries(new FormData(f));
+      d.activo = f.activo.checked; d.auto = f.auto.checked;
+      try { await api('/api/email', { method: 'PUT', body: d }); toast('Configuración de mail guardada'); await recargar(); } catch (er) { toast(er.message, true); }
     };
     $('#archivoRespaldo').onchange = async (e) => {
       const f = e.target.files[0];
@@ -797,6 +1252,24 @@ async function entrar() {
   $('#app').classList.remove('hidden');
   await recargar();
   ir(location.hash.slice(1) || 'resumen');
+  vigilarPedidos();
+}
+// Cada minuto mira si entraron pedidos de la tienda online.
+let vigilando = null;
+function vigilarPedidos() {
+  if (vigilando) return;
+  vigilando = setInterval(async () => {
+    if (!S || document.hidden || $('#app').classList.contains('hidden')) return;
+    try {
+      const r = await api('/api/pedidos/nuevos');
+      const antes = cantPedidosNuevos();
+      pedidosNuevos = r.nuevos;
+      if (r.nuevos > antes) {
+        toast('🛒 Entró un pedido nuevo de la tienda online');
+        if (vista === 'pedidos' || vista === 'resumen') await recargar(); else dibujarNav();
+      } else if (r.nuevos !== antes) dibujarNav();
+    } catch { /* sin conexión: se reintenta */ }
+  }, 60000);
 }
 
 // ================= Eventos globales =================

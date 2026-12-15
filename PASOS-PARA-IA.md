@@ -32,8 +32,10 @@ Quiero publicar este proyecto en Hostinger como Node.js Web App. Guiame paso a p
 
 1. Ayudame a crear un repo en mi cuenta de GitHub y subir esta carpeta (verificá antes que `.env` y la carpeta `certs/` NO se suban).
 2. Decime qué tocar en hPanel: **Websites → Add Website → Node.js Web App → Deploy from GitHub**, elegir el repo, versión de Node 20 o más, comando de inicio `npm start`.
-3. Decime qué variables de entorno cargar en hPanel (`DEMO`, `CUIT`, `PUNTO_VENTA`, `PRODUCTION` y, si facturo de verdad, `CERT` y `KEY` con el contenido PEM en una sola línea usando `\n`). Generame vos ese texto de una línea a partir de mis archivos de `certs/`.
-4. Cuando termine el deploy, revisá que la URL responda en `/api/estado`.
+3. No hacen falta variables de entorno. Solo recomendame cargar `DATA_DIR` con una carpeta fuera del proyecto (ej. `/home/MI_USUARIO/datos-gestion`) para que un redeploy no borre mis datos ni mi certificado. No cargues `DEMO`, `CERT` ni `KEY`: ARCA se conecta desde la app.
+4. Cuando termine el deploy, revisá que la URL responda en `/api/sesion` y decime que entre enseguida a completar el asistente.
+5. Después decime que vaya a **Configuración → Conectar con ARCA** y siga los 3 pasos de la pantalla (y, si quiero, que configure el mail con mi correo de Hostinger).
+6. Si quiero tienda online: **Configuración → Tienda online → Tienda abierta** y publicar productos con 🌐. Avisame que desde ese momento mi dominio muestra la tienda y el sistema se abre en `mi-dominio.com/admin` (que lo guarde en favoritos). Las fotos se guardan en `DATA_DIR/fotos`, por eso `DATA_DIR` es importante.
 
 Las contraseñas y el login de GitHub/Hostinger los pongo yo.
 

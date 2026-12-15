@@ -1,45 +1,43 @@
-# Facturar con mi ARCA
+# Facturar de verdad con tu CUIT
 
-Hay dos partes: lo que solo podés hacer vos en la web de ARCA, y lo que le delegás a tu IA.
+Todo se hace desde la app: **Configuración → Conectar con ARCA para facturar de verdad**. No hace falta terminal, OpenSSL ni archivos `.env`.
 
-## Parte 1: pedile el CSR a tu IA
+Necesitás tu **clave fiscal nivel 3** y entrar a https://auth.afip.gob.ar con tu CUIT.
 
-Pegale esto (cambiá los datos entre `< >`):
+## Paso 1 — En la app: generá el pedido
 
----
+Poné tu CUIT, un nombre para el certificado (alias, sin espacios, ej. `minegocio`) y el número de punto de venta que vas a usar. Tocá **Generar pedido**: se descarga un archivo `.csr`.
 
-En esta carpeta está el proyecto ARCA Admin. Ejecutá `npm run csr -- <TU_CUIT> "<TU RAZÓN SOCIAL>"` y mostrame el texto del CSR completo (desde `-----BEGIN CERTIFICATE REQUEST-----` hasta `-----END CERTIFICATE REQUEST-----`) para pegarlo en ARCA. No borres ni compartas `certs/clave.key`.
+> La clave privada queda guardada en la app (carpeta de datos). Nunca sale de ahí.
 
----
+## Paso 2 — En ARCA (con tu clave fiscal)
 
-## Parte 2: lo que hacés vos en ARCA
+1. **Administración de Certificados Digitales** (si no aparece, adherilo en *Administrador de Relaciones → Adherir servicio → ARCA → Servicios interactivos*).
+   - *Agregar alias* → escribí el mismo alias → *Seleccionar archivo*: el `.csr` → *Agregar alias*.
+   - Tocá *Ver* en ese alias y **descargá el certificado** (`.crt`).
+2. **Administrador de Relaciones de Clave Fiscal** → *Nueva relación* → *Buscar* → **ARCA → WebServices → Facturación Electrónica** → en *Representante* elegí tu certificado (el alias) → *Confirmar*.
+3. **Administración de puntos de venta y domicilios** → *A/B/M de puntos de venta* → *Agregar*:
+   - Monotributo: sistema **Factura Electrónica - Monotributo - Web Services**.
+   - Responsable Inscripto: **RECE para aplicativo y web services**.
+   - Usá un número que no tengas (ej. 2) y que coincida con el de la app. El punto de venta de "Factura en línea" **no sirve** para esto.
 
-1. Entrá a ARCA con tu **CUIT** y **clave fiscal nivel 3**.
-2. **Homologación (pruebas):** adherí el servicio **WSASS – Autogestión Certificados Homologación** (en "Administrador de Relaciones de Clave Fiscal" si no lo ves). Entrá a WSASS → **Nuevo certificado**, poné un nombre (ej. `arcaadmin`), pegá el CSR y guardá. Copiá el certificado que te muestra y guardalo como `certs/certificado.crt` dentro de la carpeta del proyecto (o pasáselo a tu IA para que lo guarde).
-3. En WSASS → **Crear autorización a servicio**: elegí tu certificado y el servicio **wsfe – Facturación Electrónica**.
-4. En homologación el punto de venta puede ser cualquiera (ej. `1`).
+## Paso 3 — En la app: subí el certificado
 
-## Parte 3: probar en homologación
+Tocá **Subir certificado (.crt)** y elegí el archivo que descargaste. La app verifica que coincida con tu pedido y con tu CUIT, y se conecta con ARCA. Si dice **Conectado · Producción**, ya facturás de verdad.
 
-Pegale esto a tu IA:
+Cada factura real pide confirmación antes de enviarse.
 
----
+## Si algo falla
 
-Ya guardé el certificado en `certs/certificado.crt`. Copiá `.env.example` a `.env` y completá `DEMO=false`, `CUIT=<TU_CUIT>`, `PUNTO_VENTA=1`, `PRODUCTION=false` (dejá `CERT=certs/certificado.crt` y `KEY=certs/clave.key`). Reiniciá el servidor y emití una Factura B de prueba a consumidor final (cliente sin CUIT, `"iva":"Consumidor Final"`) con un POST a `/api/facturas`. Si soy monotributista, usá Factura C. Mostrame el CAE o el error exacto que devuelva ARCA y arreglalo si es de configuración. No subas `.env` ni `certs/` a GitHub.
+| Mensaje | Qué hacer |
+|---|---|
+| "no autorizado" / "computador no autorizado" | Falta el paso 2.2 (relación con Facturación Electrónica). |
+| "punto de venta" | Revisá el paso 2.3 y tocá **Cambiar punto de venta** en la app. |
+| "Ese certificado no corresponde al último pedido" | Subiste un `.crt` de otro pedido. Volvé a generar el pedido y repetí el paso 2.1. |
+| "Certificado bloqueado" / de otro ambiente | El certificado no es de producción. Generalo desde *Administración de Certificados Digitales* (no desde WSASS, que es de pruebas). |
 
----
+## Importante
 
-## Pasar a producción (facturas reales)
-
-1. En ARCA: **Administrador de Relaciones** → adherí **Administración de Certificados Digitales**, creá un alias, pegá un CSR nuevo (pedíselo a tu IA igual que antes, borrando primero el `certs/clave.key` de pruebas o usando otra carpeta) y descargá el `.crt`.
-2. **Administrador de Relaciones → Nueva relación**: servicio **Facturación Electrónica (wsfe)**, representante = el alias del certificado.
-3. **Puntos de venta → ABM**: creá un punto de venta del tipo **"RECE para aplicativo y web services"**. Ese número va en `PUNTO_VENTA`.
-4. Decile a tu IA:
-
----
-
-Guardé el certificado de producción en `certs/certificado.crt`. Cambiá `PRODUCTION=true` y `PUNTO_VENTA=<TU_PUNTO>` en `.env`, reiniciá el servidor y verificá que arranque en modo PRODUCCIÓN. No emitas ninguna factura sin preguntarme: en producción son reales.
-
----
-
-Si vas a publicar en Hostinger, cargá `DEMO`, `CUIT`, `CERT`, `KEY`, `PRODUCTION` y `PUNTO_VENTA` como **variables de entorno en hPanel**, nunca dentro del repo.
+- El certificado dura 2 años. Para renovarlo: **Configuración → Renovar certificado** y repetís los 3 pasos.
+- **Descargá el respaldo** (Configuración → Respaldo): incluye tus datos, el certificado y la clave. Guardalo en un lugar seguro y no lo compartas.
+- Las ventas **sin factura** no se informan a ARCA: son comprobantes internos que igual suman a caja y reportes. Tus obligaciones fiscales son tuyas.
