@@ -2,6 +2,8 @@
 
 Software administrativo que emite facturas en ARCA. Funciona sin certificados (modo demo) y también con certificados reales de homologación.
 
+**Alumnos: abrí [PASOS.md](PASOS.md) para descargar y correr el proyecto paso a paso.**
+
 ## En tu computadora (3 pasos)
 
 1. Instalá **Node.js 20 o más** (https://nodejs.org).
