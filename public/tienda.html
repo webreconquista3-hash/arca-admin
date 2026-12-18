@@ -8,47 +8,65 @@
   <meta property="og:title" content="{{TITULO}}">
   <meta property="og:description" content="{{DESCRIPCION}}">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="{{COLOR}}">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23111'/><text x='16' y='22' font-size='17' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>🛒</text></svg>">
+  <meta name="theme-color" content="#557a46">
+  <link rel="icon" href="/images/logo-brand.png">
+  <link rel="preload" href="/images/orbit-spices.png" as="image">
   <link rel="stylesheet" href="/css/tienda.css">
-  <style>:root{--c:{{COLOR}}}</style>
+  <style>:root{--admin-color:{{COLOR}}}</style>
 </head>
 <body>
+  <a class="skip" href="#productos">Saltar a los productos</a>
+  <div class="anuncio">Venta mayorista y minorista · Envíos a todo el país</div>
   <header class="top">
-    <a class="marca" href="/"><span class="logo" id="logo"></span><b id="nombre">{{TITULO}}</b></a>
-    <button class="btn-carrito" id="abrirCarrito" aria-label="Ver carrito">🛒 <span id="cantCarrito">0</span></button>
+    <a class="marca" href="/" aria-label="Recondimentos, inicio"><span class="marca-crop"><img src="/images/logo-brand.png" alt="Recondimentos" width="2000" height="2000"></span></a>
+    <nav class="nav" aria-label="Navegación principal"><a href="#productos">Productos</a><a href="#como-comprar">Cómo comprar</a><a href="#contacto">Contacto</a></nav>
+    <button class="btn-carrito" id="abrirCarrito" aria-label="Ver carrito"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h2l2.2 10.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6.2M10 20a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm9 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></svg><span class="carrito-label">Carrito</span><b id="cantCarrito">0</b></button>
   </header>
-
   <div id="aviso" class="aviso hidden"></div>
 
   <main>
-    <section class="hero">
-      <h1 id="titulo">{{TITULO}}</h1>
-      <p id="descripcion">{{DESCRIPCION}}</p>
-      <div class="info" id="info"></div>
+    <section class="hero" aria-labelledby="titulo">
+      <div class="hero-copy">
+        <span class="eyebrow">Aromas que hacen hogar</span>
+        <h1 id="titulo">El sabor empieza con una buena <em>elección.</em></h1>
+        <p id="descripcion">{{DESCRIPCION}}</p>
+        <div class="hero-acciones"><a class="cta" href="#productos">Explorar productos <span aria-hidden="true">↘</span></a><a class="cta sec" id="heroWhatsapp" href="#contacto">Consultar por mayor</a></div>
+        <div class="hero-notas" id="info"></div>
+      </div>
+      <div class="universo" aria-label="Selección de especias y condimentos">
+        <span class="halo h1"></span><span class="halo h2"></span>
+        <img class="aro-especias" src="/images/orbit-spices.png" alt="Cuencos con pimentón, comino, curry, cúrcuma, canela, clavo, pimienta, hierbas y sales" width="1252" height="1252">
+        <div class="sello"><span class="sello-logo"><img src="/images/logo-brand.png" alt="" width="2000" height="2000"></span><small>Especias seleccionadas</small></div>
+      </div>
     </section>
 
-    <div class="buscador">
-      <input type="search" id="buscar" placeholder="Buscar productos…" autocomplete="off">
-    </div>
-    <div class="cats" id="cats"></div>
+    <section class="promesas" id="como-comprar" aria-label="Beneficios">
+      <article><span>01</span><div><b>Elegí a tu medida</b><p>Comprá por gramo, kilo o frasco según cada producto.</p></div></article>
+      <article><span>02</span><div><b>Pedido simple</b><p>Armá tu carrito y confirmalo sin crear una cuenta.</p></div></article>
+      <article><span>03</span><div><b>Envíos a todo el país</b><p>Coordinamos el costo y la entrega por WhatsApp.</p></div></article>
+    </section>
 
-    <section class="grilla" id="grilla"><div class="cargando">Cargando productos…</div></section>
+    <section class="catalogo" id="productos" aria-labelledby="tituloProductos">
+      <div class="catalogo-cab"><div><span class="eyebrow">Nuestro almacén</span><h2 id="tituloProductos">Elegí tu próximo sabor</h2></div><p>Especias, hierbas, sales y mezclas listas para transformar lo cotidiano.</p></div>
+      <div class="filtros">
+        <label class="buscador" for="buscar"><span class="sr-only">Buscar productos</span><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="buscar" placeholder="Buscar por nombre o categoría…" autocomplete="off"></label>
+        <div class="cats" id="cats" aria-label="Filtrar por categoría"></div>
+      </div>
+      <section class="grilla" id="grilla" aria-live="polite"><div class="cargando">Preparando el catálogo…</div></section>
+    </section>
   </main>
 
-  <footer class="pie" id="pie"></footer>
+  <footer class="pie" id="contacto">
+    <div class="pie-marca"><span class="marca-crop"><img src="/images/logo-brand.png" alt="Recondimentos" width="2000" height="2000"></span><p>Condimentos que cuentan historias.<br>Desde Reconquista para todo el país.</p></div>
+    <div><span class="pie-titulo">Contacto</span><div id="pie"></div></div>
+    <div><span class="pie-titulo">Tu pedido</span><p>Elegí tus productos, completá tus datos y coordinamos la entrega.</p><button class="link-carrito" id="abrirCarritoPie">Ver carrito →</button></div>
+  </footer>
 
-  <a class="wa-flotante hidden" id="waFlotante" target="_blank" rel="noopener" aria-label="WhatsApp">
-    <svg viewBox="0 0 32 32" width="28" height="28" fill="#fff"><path d="M16 3C9 3 3.3 8.6 3.3 15.6c0 2.3.6 4.5 1.8 6.4L3 29l7.2-1.9c1.8 1 3.8 1.5 5.9 1.5 7 0 12.7-5.7 12.7-12.6C28.8 8.6 23 3 16 3zm0 23.1c-1.9 0-3.8-.5-5.4-1.5l-.4-.2-4.3 1.1 1.2-4.2-.3-.4a10.4 10.4 0 0 1-1.6-5.5C5.2 9.8 10 5.1 16 5.1s10.7 4.7 10.7 10.5S21.9 26.1 16 26.1zm5.9-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1a8.6 8.6 0 0 1-4.3-3.7c-.3-.6.3-.5.9-1.7.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4s-1.2 1.1-1.2 2.7 1.2 3.2 1.4 3.4 2.4 3.6 5.7 5c2.1.9 2.9 1 4 .8.6-.1 1.9-.8 2.2-1.5s.3-1.4.2-1.5-.3-.2-.6-.4z"/></svg>
-  </a>
+  <a class="wa-flotante hidden" id="waFlotante" target="_blank" rel="noopener" aria-label="Consultar por WhatsApp"><svg viewBox="0 0 32 32" width="27" height="27" fill="#fff"><path d="M16 3C9 3 3.3 8.6 3.3 15.6c0 2.3.6 4.5 1.8 6.4L3 29l7.2-1.9c1.8 1 3.8 1.5 5.9 1.5 7 0 12.7-5.7 12.7-12.6C28.8 8.6 23 3 16 3zm0 23.1c-1.9 0-3.8-.5-5.4-1.5l-.4-.2-4.3 1.1 1.2-4.2-.3-.4a10.4 10.4 0 0 1-1.6-5.5C5.2 9.8 10 5.1 16 5.1s10.7 4.7 10.7 10.5S21.9 26.1 16 26.1zm5.9-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1a8.6 8.6 0 0 1-4.3-3.7c-.3-.6.3-.5.9-1.7.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4s-1.2 1.1-1.2 2.7 1.2 3.2 1.4 3.4 2.4 3.6 5.7 5c2.1.9 2.9 1 4 .8.6-.1 1.9-.8 2.2-1.5s.3-1.4.2-1.5-.3-.2-.6-.4z"/></svg></a>
 
   <div class="velo hidden" id="velo"></div>
-  <aside class="panel" id="panel" aria-hidden="true">
-    <div class="panel-cab"><b id="panelTitulo">Tu carrito</b><button class="cerrar" id="cerrarPanel" aria-label="Cerrar">✕</button></div>
-    <div class="panel-cuerpo" id="panelCuerpo"></div>
-  </aside>
-
-  <div class="toast hidden" id="toast"></div>
+  <aside class="panel" id="panel" aria-hidden="true" aria-labelledby="panelTitulo"><div class="panel-cab"><b id="panelTitulo">Tu carrito</b><button class="cerrar" id="cerrarPanel" aria-label="Cerrar carrito">×</button></div><div class="panel-cuerpo" id="panelCuerpo"></div></aside>
+  <div class="toast hidden" id="toast" role="status"></div>
   <script src="/js/tienda.js"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ const money = (n) => `$ ${Number(n || 0).toLocaleString('es-AR', { minimumFracti
 
 let T = null; // datos de la tienda
 let cat = '';
+let focoAntesPanel = null;
 const CLAVE = 'carrito';
 let carrito = {};
 try { carrito = JSON.parse(localStorage.getItem(CLAVE) || '{}'); } catch { carrito = {}; }
@@ -65,17 +66,20 @@ function dibujarCats() {
 
 // ---------- Panel: carrito → datos → confirmación ----------
 function abrirPanel(titulo, html) {
+  focoAntesPanel = document.activeElement;
   $('#panelTitulo').textContent = titulo;
   $('#panelCuerpo').innerHTML = html;
   $('#panel').classList.add('abierto');
   $('#panel').setAttribute('aria-hidden', 'false');
   $('#velo').classList.remove('hidden');
   $('#panelCuerpo').scrollTop = 0;
+  setTimeout(() => $('#cerrarPanel').focus(), 20);
 }
 function cerrarPanel() {
   $('#panel').classList.remove('abierto');
   $('#panel').setAttribute('aria-hidden', 'true');
   $('#velo').classList.add('hidden');
+  if (focoAntesPanel && document.contains(focoAntesPanel)) focoAntesPanel.focus();
 }
 
 function verCarrito() {
@@ -153,7 +157,7 @@ document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-cat]');
   if (c) { cat = c.dataset.cat; dibujarCats(); dibujarGrilla(); return; }
   const id = e.target.id;
-  if (id === 'abrirCarrito') verCarrito();
+  if (id === 'abrirCarrito' || id === 'abrirCarritoPie') verCarrito();
   else if (id === 'cerrarPanel' || id === 'velo' || id === 'seguir') cerrarPanel();
   else if (id === 'aDatos') verDatos();
   else if (id === 'volverCarrito') verCarrito();
@@ -165,7 +169,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarPane
     T = await fetch('/api/tienda').then((r) => r.json());
   } catch { T = null; }
   if (!T || !T.ok) { $('main').innerHTML = '<div class="cerrada"><h1>No pudimos cargar la tienda</h1><p>Probá de nuevo en unos minutos.</p></div>'; return; }
-  $('#logo').textContent = (T.nombre || '?').trim()[0].toUpperCase();
   if (!T.activa && !T.vistaPrevia) {
     $('main').innerHTML = `<div class="cerrada"><h1>${h(T.nombre)}</h1><p>La tienda online todavía no está abierta. ¡Volvé pronto!</p></div>`;
     $('#abrirCarrito').classList.add('hidden');
@@ -182,6 +185,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarPane
   if (T.whatsapp) info.push(`<a href="https://wa.me/${T.whatsapp}" target="_blank" rel="noopener">WhatsApp</a>`);
   $('#info').innerHTML = info.join('');
   if (T.whatsapp) { const w = $('#waFlotante'); w.href = `https://wa.me/${T.whatsapp}`; w.classList.remove('hidden'); }
+  if (T.whatsapp) { const w = $('#heroWhatsapp'); w.href = `https://wa.me/${T.whatsapp}?text=${encodeURIComponent('Hola, quiero consultar por una compra mayorista.')}`; w.target = '_blank'; w.rel = 'noopener'; }
   $('#pie').innerHTML = [`<b>${h(T.nombre)}</b>`, T.direccion && h(T.direccion), T.telefono && `Tel. ${h(T.telefono)}`, T.email && `<a href="mailto:${h(T.email)}">${h(T.email)}</a>`].filter(Boolean).join('<span>·</span>');
   $('#buscar').oninput = dibujarGrilla;
   dibujarCats();
